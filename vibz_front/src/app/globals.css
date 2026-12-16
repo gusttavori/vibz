@@ -54,7 +54,8 @@ body {
   margin: 0;
   padding: 0;
   min-height: 100vh;
-  background-color: var(--vibz-bg-footer);
+  background-color: var(--vibz-bg-page);
+  color-scheme: light;
   color: var(--vibz-text-main);
   scroll-behavior: smooth;
 }

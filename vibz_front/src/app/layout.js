@@ -90,7 +90,11 @@ export const metadata = {
 };
 
 export const viewport = {
-  themeColor: "#ffffff",
+  colorScheme: "light",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+    { media: "(prefers-color-scheme: dark)", color: "#ffffff" },
+  ],
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
