@@ -14,7 +14,7 @@ import {
   FaUtensils,
   FaChalkboardTeacher,
   FaStar,
-  FaLink,
+  FaTicketAlt,
   FaArrowRight,
   FaDove,
   FaGlassCheers,
@@ -883,8 +883,8 @@ export default function Home() {
             <span className="mkt-premium-badge">Para Produtores</span>
             <h2 className="mkt-premium-title">A vitrine perfeita para o seu evento.</h2>
             <p className="mkt-premium-subtitle">
-              Conecte-se com milhares de pessoas que buscam experiências na região. A Vibz é a
-              ponte direta para o seu público.
+              Publique na agenda cultural da região, venda seus ingressos online com repasse seguro
+              e gerencie a portaria em um só lugar.
             </p>
 
             <div className="mkt-premium-list">
@@ -893,8 +893,17 @@ export default function Home() {
                   <FaBullhorn />
                 </div>
                 <div className="mkt-list-content">
-                  <strong>Visibilidade Estratégica</strong>
-                  <span>Apareça para quem realmente quer sair de casa.</span>
+                  <strong>Visibilidade Regional</strong>
+                  <span>Alcance quem realmente procura o que fazer na cidade.</span>
+                </div>
+              </div>
+              <div className="mkt-list-item">
+                <div className="mkt-list-icon" aria-hidden="true">
+                  <FaTicketAlt />
+                </div>
+                <div className="mkt-list-content">
+                  <strong>Ingressos e Check-in Digital</strong>
+                  <span>Venda por Pix ou cartão e valide entradas por QR Code na portaria.</span>
                 </div>
               </div>
               <div className="mkt-list-item">
@@ -902,17 +911,8 @@ export default function Home() {
                   <FaStar />
                 </div>
                 <div className="mkt-list-content">
-                  <strong>Curadoria e Destaque</strong>
-                  <span>Ganhe o selo Vibz e esgote seus ingressos mais rápido.</span>
-                </div>
-              </div>
-              <div className="mkt-list-item">
-                <div className="mkt-list-icon" aria-hidden="true">
-                  <FaLink />
-                </div>
-                <div className="mkt-list-content">
-                  <strong>Tráfego Direto</strong>
-                  <span>Levamos o cliente pronto para comprar no seu site oficial.</span>
+                  <strong>Destaque na Agenda</strong>
+                  <span>Posicione seu evento no topo da plataforma e acelere suas vendas.</span>
                 </div>
               </div>
             </div>
@@ -921,10 +921,9 @@ export default function Home() {
               <button
                 type="button"
                 className="btn-premium-glow"
-                onClick={() => window.open('https://www.instagram.com/vibzeventos/', '_blank')}
-                aria-label="Abrir Instagram da Vibz Eventos em nova aba"
+                onClick={() => router.push(isUserLoggedIn ? '/admin/new' : '/login')}
               >
-                Divulgar Meu Evento <FaArrowRight aria-hidden="true" />
+                Anunciar Meu Evento <FaArrowRight aria-hidden="true" />
               </button>
             </div>
           </div>
