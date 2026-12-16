@@ -4,6 +4,7 @@ const jwt = require('jsonwebtoken');
 const Stripe = require('stripe');
 const stripe = Stripe(process.env.STRIPE_SECRET_KEY);
 const { z } = require('zod'); // <-- Importação do Zod
+const { createNotification } = require('../utils/notify');
 
 // ==========================================
 // 🛡️ ESQUEMA DE VALIDAÇÃO ZOD PARA ADMIN E FINANÇAS
@@ -123,6 +124,24 @@ const updateEventStatus = async (req, res) => {
             data: { status }
         });
 
+        if (status === 'approved') {
+            await createNotification({
+                userId: event.organizerId,
+                title: 'Evento aprovado! 🎉',
+                message: `Seu evento "${event.title}" já está visível para o público.`,
+                type: 'event',
+                link: `/evento/${event.id}`
+            });
+        } else if (status === 'rejected') {
+            await createNotification({
+                userId: event.organizerId,
+                title: 'Evento recusado na moderação',
+                message: `Seu evento "${event.title}" não foi aprovado. Revise as informações no painel.`,
+                type: 'event',
+                link: '/dashboard/meus-eventos'
+            });
+        }
+
         res.json(event);
     } catch (error) {
         res.status(500).json({ message: 'Erro ao atualizar status do evento.' });
@@ -138,7 +157,7 @@ const updateHighlightStatus = async (req, res) => {
         const event = await prisma.event.findUnique({ where: { id } });
         if (!event) return res.status(404).json({ message: "Evento não encontrado" });
 
-        // REJEIÇÃO
+// REJEIÇÃO
         if (highlightStatus === 'rejected') {
             const updated = await prisma.event.update({
                 where: { id },
@@ -148,6 +167,15 @@ const updateHighlightStatus = async (req, res) => {
                     isFeatured: false
                 }
             });
+
+            await createNotification({
+                userId: event.organizerId,
+                title: 'Solicitação de destaque recusada',
+                message: `O pedido de destaque para "${event.title}" não foi aprovado.`,
+                type: 'highlight',
+                link: '/dashboard/meus-eventos'
+            });
+
             return res.json({ message: "Destaque rejeitado.", event: updated });
         }
 
@@ -201,6 +229,14 @@ const updateHighlightStatus = async (req, res) => {
                     highlightPaymentLink: session.url,
                     highlightFee: finalPrice
                 }
+            });
+
+            await createNotification({
+                userId: event.organizerId,
+                title: 'Destaque aprovado! Link liberado ⭐',
+                message: `Conclua o pagamento de R$ ${finalPrice.toFixed(2)} para ativar o destaque de "${event.title}".`,
+                type: 'highlight',
+                link: '/dashboard/meus-eventos'
             });
 
             return res.json({

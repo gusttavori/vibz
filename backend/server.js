@@ -3,10 +3,9 @@ const express = require('express');
 const cors = require('cors');
 const cookieParser = require('cookie-parser');
 const path = require('path');
-const helmet = require('helmet'); // <-- 1. Importação do Helmet
-const rateLimit = require('express-rate-limit'); // <-- 2. Importação do Rate Limit
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
 
-// Certifique-se de importar o controller do webhook corretamente
 const { handleStripeWebhook } = require('./controllers/webhookController');
 
 // --- Importação das Rotas ---
@@ -19,39 +18,36 @@ const adminRoutes = require('./routes/adminRoutes');
 const dashboardRoutes = require('./routes/dashboardRoutes');
 const configRoutes = require('./routes/configRoutes');
 const financeRoutes = require('./routes/financeRoutes');
+const notificationRoutes = require('./routes/notificationRoutes'); // <-- Nova rota de notificações
 
 // --- Importação das Rotas do MVP (Música ao Vivo e Feeds) ---
 const artistRoutes = require('./routes/artistRoutes');
 const placeRoutes = require('./routes/placeRoutes');
 const scheduleRoutes = require('./routes/scheduleRoutes');
-const venueRoutes = require('./routes/venueRoutes'); // <-- Rota de importação do Instagram oEmbed
+const venueRoutes = require('./routes/venueRoutes');
 
 const app = express();
 
-// 👇 SOLUÇÃO PARA O ERRO 429 DE RATE LIMIT NO PROXY 👇
-app.set('trust proxy', 1); 
+app.set('trust proxy', 1);
 
 // ==========================================
 // 🛡️ 1. CABEÇALHOS DE SEGURANÇA (Helmet)
 // ==========================================
 app.use(helmet({
-    // Permite que o frontend carregue as imagens armazenadas no Cloudinary e no Backend
     crossOriginResourcePolicy: { policy: "cross-origin" },
 }));
 
 // --- 1. Webhook do Stripe (ANTES do express.json) ---
-// O Stripe precisa do corpo "raw" (cru) para validar a assinatura de segurança.
-// Colocamos antes do Rate Limiter para o Stripe NUNCA ser bloqueado.
 app.post(
     '/api/stripe/webhook',
     express.raw({ type: 'application/json' }),
     handleStripeWebhook
 );
 
-// --- 2. Configuração de CORS (LISTA DE DOMÍNIOS SEGUROS) ---
+// --- 2. Configuração de CORS ---
 const allowedOrigins = [
     'http://localhost:3000',
-    'http://127.0.0.1:3000', 
+    'http://127.0.0.1:3000',
     'https://vibzeventos.vercel.app',
     'https://vibzeventos.com.br',
     'https://www.vibzeventos.com.br'
@@ -69,22 +65,19 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
 // ==========================================
-// 🛡️ 2. PROTEÇÃO CONTRA BOTS E FORÇA BRUTA (Rate Limiting)
+// 🛡️ 2. PROTEÇÃO CONTRA BOTS E FORÇA BRUTA
 // ==========================================
-
-// Limiter Geral: Protege o banco de dados contra raspagem de dados e DDoS
 const generalLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000, // 15 minutos
-    max: 500, // Limite super generoso para usuários reais, mas barra bots
+    windowMs: 15 * 60 * 1000,
+    max: 500,
     message: { message: 'Muitas requisições recebidas deste IP. Por favor, aguarde alguns minutos.' },
     standardHeaders: true,
     legacyHeaders: false,
 });
 
-// Limiter Auth: Muito restrito, focado em impedir ataques de Força Bruta
 const authLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000, // 15 minutos
-    max: 15, // Apenas 15 tentativas de login/cadastro/senha por IP
+    windowMs: 15 * 60 * 1000,
+    max: 15,
     message: { msg: 'Várias tentativas de login detectadas. Por segurança, aguarde 15 minutos.' },
     standardHeaders: true,
     legacyHeaders: false,
@@ -93,16 +86,13 @@ const authLimiter = rateLimit({
     }
 });
 
-// Aplica o bloqueio geral a todas as rotas abaixo desta linha
 app.use('/api/', generalLimiter);
 
 // ==========================================
 
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
-// Aplica a blindagem rigorosa APENAS nas rotas de autenticação
 app.use('/api/auth', authLimiter, authRoutes);
-
 app.use('/api/events', eventRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/tickets', ticketRoutes);
@@ -110,12 +100,13 @@ app.use('/api/payments', paymentRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/config', configRoutes);
-app.use('/api/finance', financeRoutes); 
+app.use('/api/finance', financeRoutes);
+app.use('/api/notifications', notificationRoutes); // <-- Registro ativo
 
 app.use('/api/artists', artistRoutes);
 app.use('/api/places', placeRoutes);
 app.use('/api/schedules', scheduleRoutes);
-app.use('/api/venues', venueRoutes); // <-- Registro da nova rota de programação dos locais
+app.use('/api/venues', venueRoutes);
 
 app.get('/api/health', (req, res) => {
     res.status(200).json({ status: 'OK', message: 'Servidor acordado! 🚀 e Blindado 🛡️' });

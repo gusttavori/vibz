@@ -1,134 +1,143 @@
 /* ==================================================
-   RESET E FIX DA BARRA BRANCA
+   TOKENS VISUAIS VIBZ (NOVO DESIGN SYSTEM)
    ================================================== */
-html, body {
+:root {
+  /* Cores Principais */
+  --vibz-primary: #6d00ff;
+  --vibz-primary-hover: #5800cc;
+  --vibz-primary-soft: #f2effb;
+  --vibz-primary-soft-hover: #e5defa;
+  --vibz-accent-pink: #ff2e93;
+
+  /* Fundos e Superfícies */
+  --vibz-bg-page: #ffffff;
+  --vibz-bg-subtle: #f8f9fb;
+  --vibz-bg-card: #ffffff;
+  --vibz-bg-footer: #0c061c;
+
+  /* Textos */
+  --vibz-text-main: #111827;
+  --vibz-text-secondary: #4b5563;
+  --vibz-text-muted: #9ca3af;
+  --vibz-text-inverse: #ffffff;
+
+  /* Bordas e Sombras */
+  --vibz-border: #e5e7eb;
+  --vibz-border-light: #f3f4f6;
+  --vibz-shadow-sm: 0 2px 8px rgba(17, 24, 39, 0.04);
+  --vibz-shadow-card: 0 8px 24px rgba(17, 24, 39, 0.06);
+  --vibz-shadow-hover: 0 14px 32px rgba(109, 0, 255, 0.14);
+
+  /* Raios de Borda */
+  --radius-pill: 9999px;
+  --radius-card: 20px;
+  --radius-badge: 12px;
+  --radius-input: 14px;
+
+  /* Layout */
+  --container-max: 1280px;
+  --header-height: 76px;
+  --mobile-nav-height: 68px;
+}
+
+/* ==================================================
+   RESET E ESTRUTURA BASE
+   ================================================== */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
   margin: 0;
   padding: 0;
   min-height: 100vh;
-  /* Pinta o fundo raiz com a mesma cor escura do seu rodapé */
-  background-color: #050408; 
+  background-color: var(--vibz-bg-footer);
+  color: var(--vibz-text-main);
+  scroll-behavior: smooth;
 }
 
 body {
-  font-family: -apple-system, BlinkMacSystemFont, 'Urbanist', sans-serif;
+  font-family: var(--font-jakarta), -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  /* Transforma o body em flexbox para empurrar o rodapé */
   display: flex;
   flex-direction: column;
 }
 
-/* Faz o container principal crescer e colar o rodapé lá embaixo */
-#__next, 
+#__next,
 body > div:first-of-type {
   flex: 1;
   display: flex;
   flex-direction: column;
+  background-color: var(--vibz-bg-page);
 }
 
-/* ==================================================
-   ESTILOS PADRÕES DO REACT
-   ================================================== */
+@media (max-width: 768px) {
+  body {
+    padding-bottom: var(--mobile-nav-height);
+  }
+}
+
 code {
   font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New', monospace;
-}
-
-.App {
-  text-align: center;
-}
-
-.App-logo {
-  height: 40vmin;
-  pointer-events: none;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .App-logo {
-    animation: App-logo-spin infinite 20s linear;
-  }
-}
-
-.App-header {
-  background-color: #282c34;
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  font-size: calc(10px + 2vmin);
-  color: white;
-}
-
-.App-link {
-  color: #61dafb;
-}
-
-@keyframes App-logo-spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 /* ==================================================
    ACESSIBILIDADE (A11y): NAVEGAÇÃO POR TECLADO
    ================================================== */
-
-/* 1. Remove o contorno azul padrão de TODOS os elementos quando clicados com o mouse */
 *:focus:not(:focus-visible) {
-    outline: none !important;
+  outline: none !important;
 }
 
-/* 2. Adiciona um contorno roxo elegante APENAS quando navegado por teclado (Tecla Tab) */
 *:focus-visible {
-    outline: 3px solid #4C01B5 !important;
-    outline-offset: 3px !important;
-    border-radius: 6px;
-    transition: outline-offset 0.2s ease;
+  outline: 3px solid var(--vibz-primary) !important;
+  outline-offset: 3px !important;
+  border-radius: 6px;
+  transition: outline-offset 0.2s ease;
 }
 
-/* 3. Arredonda o contorno perfeitamente para elementos que já são redondos */
 .vibz-avatar-btn:focus-visible,
 .vibz-search-toggle-btn:focus-visible,
+.vibz-icon-btn:focus-visible,
 .close-search-btn:focus-visible,
 .close-modal:focus-visible,
 .clear-city:focus-visible {
-    border-radius: 50% !important;
+  border-radius: 50% !important;
 }
 
-/* 4. Ajuste para os botões arredondados (pílulas) */
 .vibz-btn-login:focus-visible,
+.vibz-btn-primary:focus-visible,
 .super-tab-btn:focus-visible,
 .btn-explore-purple:focus-visible,
 .btn-outline-minimal:focus-visible {
-    border-radius: 50px !important;
+  border-radius: var(--radius-pill) !important;
 }
 
 /* ==================================================
    ACESSIBILIDADE: BOTÃO "PULAR PARA O CONTEÚDO"
    ================================================== */
 .skip-to-content {
-    position: absolute;
-    top: -100px; /* Fica escondido fora da tela */
-    left: 0;
-    background-color: var(--primary-purple, #4C01B5);
-    color: #ffffff;
-    padding: 12px 24px;
-    font-weight: 800;
-    font-size: 1rem;
-    z-index: 9999;
-    border-radius: 0 0 12px 0;
-    text-decoration: none;
-    transition: top 0.2s ease-in-out;
+  position: absolute;
+  top: -100px;
+  left: 0;
+  background-color: var(--vibz-primary);
+  color: #ffffff;
+  padding: 12px 24px;
+  font-weight: 800;
+  font-size: 0.95rem;
+  z-index: 9999;
+  border-radius: 0 0 14px 0;
+  text-decoration: none;
+  transition: top 0.2s ease-in-out;
 }
 
-/* Quando recebe foco pelo teclado, desce e fica visível */
 .skip-to-content:focus {
-    top: 0;
-    outline: none;
-    box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+  top: 0;
+  outline: none;
+  box-shadow: 0 10px 30px rgba(109, 0, 255, 0.3);
 }
 
 /* ==================================================
@@ -140,49 +149,61 @@ code {
   left: 50%;
   transform: translateX(-50%);
   width: calc(100% - 32px);
-  max-width: 500px; /* Mantém o card compacto e elegante */
-  background-color: #0f0a1a; /* Fundo escuro com leve tom roxo */
-  border: 1px solid rgba(168, 85, 247, 0.3); /* Borda roxa sutil */
-  border-radius: 16px; /* Cantos arredondados padrão Vibz */
+  max-width: 500px;
+  background-color: #0c061c;
+  border: 1px solid rgba(109, 0, 255, 0.35);
+  border-radius: var(--radius-card);
   padding: 24px;
   z-index: 99999;
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6); /* Sombra suave flutuante */
-  backdrop-filter: blur(10px);
-  animation: slideUp 0.5s ease-out;
+  box-shadow: 0 20px 40px rgba(12, 6, 28, 0.55);
+  backdrop-filter: blur(12px);
+  animation: slideUp 0.45s ease-out;
+}
+
+@media (max-width: 768px) {
+  .cookie-consent {
+    bottom: calc(var(--mobile-nav-height) + 14px);
+    padding: 18px;
+  }
 }
 
 @keyframes slideUp {
-  from { opacity: 0; transform: translate(-50%, 20px); }
-  to { opacity: 1; transform: translate(-50%, 0); }
+  from {
+    opacity: 0;
+    transform: translate(-50%, 20px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
 }
 
 .cookie-consent-content {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .cookie-consent-content h2 {
   margin: 0;
-  font-size: 1.15rem;
+  font-size: 1.1rem;
   font-weight: 700;
-  color: #fff;
+  color: #ffffff;
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-/* Adiciona o emoji de cookie direto no título via CSS para dar um toque amigável */
 .cookie-consent-content h2::before {
   content: '🍪';
-  font-size: 1.3rem;
+  font-size: 1.25rem;
 }
 
 .cookie-consent-content p {
   margin: 0;
   font-size: 0.85rem;
   line-height: 1.5;
-  color: #a1a1aa; /* Cinza claro para não cansar a leitura */
+  color: #a1a1aa;
 }
 
 .cookie-consent-actions {
@@ -193,9 +214,9 @@ code {
 }
 
 .cookie-consent-actions button {
-  flex: 1; /* Deixa os botões do mesmo tamanho */
-  padding: 12px;
-  border-radius: 8px;
+  flex: 1;
+  padding: 11px 16px;
+  border-radius: var(--radius-pill);
   border: none;
   cursor: pointer;
   font-weight: 600;
@@ -203,7 +224,6 @@ code {
   transition: all 0.2s ease;
 }
 
-/* Botão Recusar (Estilo Outline/Discreto) */
 .cookie-consent-actions button:first-child {
   background-color: transparent;
   color: #d4d4d8;
@@ -211,20 +231,19 @@ code {
 }
 
 .cookie-consent-actions button:first-child:hover {
-  background-color: #27272a;
-  color: #fff;
+  background-color: #1f1933;
+  color: #ffffff;
   border-color: #52525b;
 }
 
-/* Botão Aceitar (Destaque Principal Vibz) */
 .cookie-consent-actions button:last-child {
-  background-color: #4C01B5; /* Roxo Vibz */
-  color: #fff;
-  box-shadow: 0 4px 15px rgba(76, 1, 181, 0.4); /* Brilho do botão */
+  background-color: var(--vibz-primary);
+  color: #ffffff;
+  box-shadow: 0 4px 15px rgba(109, 0, 255, 0.4);
 }
 
 .cookie-consent-actions button:last-child:hover {
-  background-color: #5b02d9; /* Mais claro no hover */
-  transform: translateY(-2px); /* Efeito de levantar levemente */
-  box-shadow: 0 6px 20px rgba(76, 1, 181, 0.6);
+  background-color: var(--vibz-primary-hover);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 20px rgba(109, 0, 255, 0.55);
 }

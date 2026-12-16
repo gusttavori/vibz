@@ -2,37 +2,82 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, usePathname } from 'next/navigation';
 import Image from 'next/image';
+import NotificationBell from '@/components/NotificationBell';
 import './Header.css';
-import { 
-    FaSignOutAlt, FaCalendarPlus, FaUserCog, FaSearch, 
-    FaMapMarkerAlt, FaTimes, FaLayerGroup, FaTicketAlt 
+import {
+    FaSignOutAlt,
+    FaCalendarPlus,
+    FaSearch,
+    FaMapMarkerAlt,
+    FaTimes,
+    FaLayerGroup,
+    FaTicketAlt,
+    FaChevronDown,
+    FaBars,
+    FaHome,
+    FaHeart,
+    FaCalendarAlt,
+    FaUser,
+    FaPlusCircle,
+    FaInfoCircle
 } from 'react-icons/fa';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
+
 const SYSTEM_CATEGORIES = [
-    'Acadêmico / Congresso', 'Festas e Shows', 'Teatro e Cultura',
-    'Esportes', 'Gastronomia', 'Cursos e Workshops'
+    'Festas e Shows',
+    'Acadêmico',
+    'Congressos e Convenções',
+    'Cursos e Workshops',
+    'Teatro e Cultura',
+    'Esportes',
+    'Gastronomia',
+    'Religioso',
+    'Bares e Entretenimento'
 ];
+
+const createEventSlug = (title) => {
+    if (!title) return '';
+    return title
+        .toString()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim()
+        .replace(/[^a-z0-9\s-]/g, '')
+        .replace(/\s+/g, '-')
+        .replace(/-+/g, '-');
+};
 
 export default function Header() {
     const router = useRouter();
-    
+    const pathname = usePathname();
+
     const [isLoggedIn, setIsLoggedIn] = useState(false);
     const [user, setUser] = useState(null);
-    const [showDropdown, setShowDropdown] = useState(false);
-    const dropdownRef = useRef(null);
 
-    const [isSearchOpen, setIsSearchOpen] = useState(false);
+    // Menus Dropdown
+    const [showUserDropdown, setShowUserDropdown] = useState(false);
+    const [showEventsMenu, setShowEventsMenu] = useState(false);
+    const [showCategoriesMenu, setShowCategoriesMenu] = useState(false);
+    const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
+
+    // Busca e Cidades
     const [searchTerm, setSearchTerm] = useState('');
     const [suggestions, setSuggestions] = useState([]);
     const [matchedCategory, setMatchedCategory] = useState(null);
     const [showSuggestions, setShowSuggestions] = useState(false);
-    
+
     const [showCityMenu, setShowCityMenu] = useState(false);
     const [cities, setCities] = useState([]);
     const [selectedCity, setSelectedCity] = useState('');
+
+    // Refs para fechar menus ao clicar fora
+    const userDropdownRef = useRef(null);
+    const eventsMenuRef = useRef(null);
+    const categoriesMenuRef = useRef(null);
     const searchWrapperRef = useRef(null);
 
     useEffect(() => {
@@ -46,16 +91,18 @@ export default function Header() {
             try {
                 const response = await fetch(`${API_BASE_URL}/auth/me`, {
                     method: 'GET',
-                    credentials: 'include' 
+                    credentials: 'include'
                 });
 
                 if (response.ok) {
                     const data = await response.json();
-                    
-                    // 🛡️ SE O USUÁRIO EXISTIR, LOGA. SE NÃO, LIMPA TUDO!
+
                     if (data && data.user) {
                         setIsLoggedIn(true);
-                        setUser({ name: data.user.name || 'Produtor' });
+                        setUser({
+                            name: data.user.name || 'Produtor',
+                            avatar: data.user.profilePicture || data.user.avatar || null
+                        });
                         localStorage.setItem('userName', data.user.name);
                     } else {
                         setIsLoggedIn(false);
@@ -86,10 +133,10 @@ export default function Header() {
                     const data = await response.json();
                     if (Array.isArray(data)) {
                         const uniqueCitiesMap = new Map();
-                        data.forEach(city => {
+                        data.forEach((city) => {
                             if (typeof city === 'string' && city.trim() !== '') {
-                                const cleanCity = city.trim(); 
-                                const lowerCity = cleanCity.toLowerCase(); 
+                                const cleanCity = city.trim();
+                                const lowerCity = cleanCity.toLowerCase();
                                 if (!uniqueCitiesMap.has(lowerCity)) {
                                     uniqueCitiesMap.set(lowerCity, cleanCity);
                                 }
@@ -105,9 +152,9 @@ export default function Header() {
 
     useEffect(() => {
         const delayDebounceFn = setTimeout(async () => {
-            if (searchTerm.length >= 1) {
+            if (searchTerm.trim().length >= 1) {
                 try {
-                    const catFound = SYSTEM_CATEGORIES.find(cat =>
+                    const catFound = SYSTEM_CATEGORIES.find((cat) =>
                         cat.toLowerCase().includes(searchTerm.toLowerCase())
                     );
                     setMatchedCategory(catFound || null);
@@ -121,8 +168,24 @@ export default function Header() {
                         const data = await response.json();
                         const today = new Date();
                         today.setHours(0, 0, 0, 0);
-                        const validSuggestions = data.filter(event => {
+
+                        const validSuggestions = data.filter((event) => {
+                            if (event.status && event.status !== 'approved') return false;
+                            if (event.isHidden === true || event.hidden === true || event.isVisible === false) return false;
+
+                            if (Array.isArray(event.sessions) && event.sessions.length > 0) {
+                                return event.sessions.some((s) => {
+                                    const raw = s.endDate || s.date;
+                                    if (!raw) return true;
+                                    const d = new Date(raw);
+                                    if (isNaN(d.getTime())) return true;
+                                    d.setHours(23, 59, 59, 999);
+                                    return d >= today;
+                                });
+                            }
+
                             const eventDate = new Date(event.date);
+                            eventDate.setHours(23, 59, 59, 999);
                             return eventDate >= today;
                         });
 
@@ -142,20 +205,31 @@ export default function Header() {
 
     useEffect(() => {
         const handleClickOutside = (event) => {
-            if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
-                setShowDropdown(false);
+            if (userDropdownRef.current && !userDropdownRef.current.contains(event.target)) {
+                setShowUserDropdown(false);
+            }
+            if (eventsMenuRef.current && !eventsMenuRef.current.contains(event.target)) {
+                setShowEventsMenu(false);
+            }
+            if (categoriesMenuRef.current && !categoriesMenuRef.current.contains(event.target)) {
+                setShowCategoriesMenu(false);
             }
             if (searchWrapperRef.current && !searchWrapperRef.current.contains(event.target)) {
                 setShowSuggestions(false);
                 setShowCityMenu(false);
-                if (searchTerm === '') {
-                    setIsSearchOpen(false);
-                }
             }
         };
         document.addEventListener('mousedown', handleClickOutside);
         return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, [searchTerm]);
+    }, []);
+
+    // Fecha drawer mobile ao trocar de rota
+    useEffect(() => {
+        setIsMobileDrawerOpen(false);
+        setShowUserDropdown(false);
+        setShowEventsMenu(false);
+        setShowCategoriesMenu(false);
+    }, [pathname]);
 
     const handleLogout = async () => {
         try {
@@ -169,228 +243,495 @@ export default function Header() {
             localStorage.removeItem('userName');
             setIsLoggedIn(false);
             setUser(null);
-            setShowDropdown(false);
+            setShowUserDropdown(false);
+            setIsMobileDrawerOpen(false);
             router.push('/');
         }
     };
 
-    const handleSuggestionClick = (eventId) => {
-        router.push(`/evento/${eventId}`);
+    const handleSuggestionClick = (event) => {
+        const eventSlug = event.slug || createEventSlug(event.title) || event._id || event.id;
+        router.push(`/evento/${eventSlug}`);
         setShowSuggestions(false);
-        setIsSearchOpen(false);
+        setIsMobileDrawerOpen(false);
         setSearchTerm('');
     };
 
-    const handleCategorySuggestionClick = (catName) => {
+    const handleCategorySelect = (catName) => {
         setShowSuggestions(false);
+        setShowCategoriesMenu(false);
+        setIsMobileDrawerOpen(false);
         setSearchTerm('');
-        setIsSearchOpen(false);
         router.push(`/?category=${encodeURIComponent(catName)}`);
     };
 
+    const handleSearchSubmit = (e) => {
+        e.preventDefault();
+        if (!searchTerm.trim() && !selectedCity) return;
+        const params = new URLSearchParams();
+        if (searchTerm.trim()) params.append('search', searchTerm.trim());
+        if (selectedCity) params.append('city', selectedCity);
+        setShowSuggestions(false);
+        setIsMobileDrawerOpen(false);
+        router.push(`/eventos?${params.toString()}`);
+    };
+
+    const getUserInitials = (name) => {
+        if (!name) return 'V';
+        const parts = name.trim().split(' ');
+        if (parts.length === 1) return parts[0][0].toUpperCase();
+        return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+    };
+
     return (
-        <header className="vibz-header-full" role="banner">
-        <a href="#conteudo-principal" className="skip-to-content">Pular para o conteúdo principal</a>
-            <nav className="vibz-header-container" role="navigation" aria-label="Navegação principal">
-                
-                <Link href="/" className="vibz-logo-area" aria-label="Voltar para a página inicial da Vibz">
-                    <img src="/img/vibe_site.png" alt="Logotipo da Vibz" />
-                </Link>
+        <>
+            <header className="vibz-header-full" role="banner">
+                <a href="#conteudo-principal" className="skip-to-content">
+                    Pular para o conteúdo principal
+                </a>
 
-                <div className="vibz-right-area">
-                    
-                    <div className={`vibz-actions ${isSearchOpen ? 'hide-on-mobile' : ''}`}>
-                        {isLoggedIn ? (
-                            <div className="vibz-user-capsule" ref={dropdownRef}>
+                <nav className="vibz-header-container" role="navigation" aria-label="Navegação principal">
+                    {/* ESQUERDA: LOGO + LINKS DE NAVEGAÇÃO (DESKTOP) */}
+                    <div className="vibz-left-group">
+                        <Link href="/" className="vibz-logo-area" aria-label="Voltar para a página inicial da Vibz">
+                            <img src="/img/vibe_site.png" alt="Vibz" />
+                        </Link>
+
+                        <ul className="vibz-nav-links">
+                            <li>
+                                <Link
+                                    href="/"
+                                    className={`vibz-nav-link ${pathname === '/' ? 'active' : ''}`}
+                                >
+                                    Início
+                                </Link>
+                            </li>
+
+                            <li className="vibz-nav-dropdown-wrapper" ref={eventsMenuRef}>
                                 <button
-                                    className={`vibz-avatar-btn ${showDropdown ? 'active' : ''}`}
-                                    onClick={() => setShowDropdown(!showDropdown)}
-                                    aria-haspopup="true"
-                                    aria-expanded={showDropdown}
-                                    aria-label="Abrir menu do usuário"
+                                    type="button"
+                                    className={`vibz-nav-link vibz-nav-btn ${pathname?.startsWith('/eventos') ? 'active' : ''}`}
+                                    onClick={() => {
+                                        setShowEventsMenu(!showEventsMenu);
+                                        setShowCategoriesMenu(false);
+                                    }}
+                                    aria-expanded={showEventsMenu}
                                 >
-                                    <FaUserCog size={16} aria-hidden="true" />
+                                    Eventos <FaChevronDown className={`chevron ${showEventsMenu ? 'rotate' : ''}`} size={11} />
                                 </button>
 
-                                <div 
-                                    className={`vibz-dropdown ${showDropdown ? 'show' : ''}`}
-                                    role="menu"
-                                    aria-label="Menu do usuário"
-                                >
-                                    <div className="dropdown-user-info" role="presentation">
-                                        <span className="greeting">Olá,</span>
-                                        <strong>{user?.name?.split(' ')[0]}</strong>
-                                    </div>
-                                    <div className="dropdown-divider" role="separator"></div>
-                                    
-                                    <button 
-                                        className="dropdown-item" 
-                                        role="menuitem"
-                                        onClick={() => { setShowDropdown(false); router.push('/perfil'); }}
-                                    >
-                                        <FaTicketAlt aria-hidden="true" /> Meus Ingressos & Salvos
-                                    </button>
-
-                                    <button 
-                                        className="dropdown-item" 
-                                        role="menuitem"
-                                        onClick={() => { setShowDropdown(false); router.push('/dashboard'); }}
-                                    >
-                                        <FaCalendarPlus aria-hidden="true" /> Meu Painel (Produtor)
-                                    </button>
-
-                                    <div className="dropdown-divider" role="separator"></div>
-
-                                    <button 
-                                        className="dropdown-item logout" 
-                                        role="menuitem"
-                                        onClick={handleLogout}
-                                    >
-                                        <FaSignOutAlt aria-hidden="true" /> Sair
-                                    </button>
-                                </div>
-                            </div>
-                        ) : (
-                            <Link href="/login" className="vibz-btn-login" aria-label="Entrar ou criar uma conta">
-                                Entrar / Criar Conta
-                            </Link>
-                        )}
-                    </div>
-
-                    <div 
-                        className={`vibz-search-container ${isSearchOpen ? 'open' : ''}`} 
-                        ref={searchWrapperRef}
-                        role="search"
-                    >
-                        {!isSearchOpen ? (
-                            <button 
-                                className="vibz-search-toggle-btn" 
-                                onClick={() => setIsSearchOpen(true)}
-                                aria-label="Abrir barra de pesquisa"
-                                aria-expanded="false"
-                            >
-                                <FaSearch size={16} aria-hidden="true" />
-                            </button>
-                        ) : (
-                            <div className="vibz-search-expanded">
-                                <button 
-                                    className="location-btn" 
-                                    onClick={() => setShowCityMenu(!showCityMenu)}
-                                    aria-haspopup="listbox"
-                                    aria-expanded={showCityMenu}
-                                    aria-label={`Cidade selecionada: ${selectedCity || 'Todas as cidades'}. Clique para alterar.`}
-                                >
-                                    <FaMapMarkerAlt size={14} aria-hidden="true" />
-                                    <span className="city-text">{selectedCity || 'Todas as cidades'}</span>
-                                    {selectedCity && (
-                                        <div 
-                                            className="clear-city" 
-                                            onClick={(e) => { e.stopPropagation(); setSelectedCity(''); setShowCityMenu(false); }}
-                                            role="button"
-                                            aria-label="Limpar cidade selecionada"
-                                            tabIndex="0"
-                                        >
-                                            <FaTimes size={10} aria-hidden="true" />
-                                        </div>
-                                    )}
-                                </button>
-
-                                <input
-                                    type="text"
-                                    placeholder="Busque festas, shows..."
-                                    value={searchTerm}
-                                    onChange={(e) => setSearchTerm(e.target.value)}
-                                    onFocus={() => { if (suggestions.length > 0) setShowSuggestions(true); }}
-                                    className="search-input"
-                                    aria-label="Campo de pesquisa de eventos"
-                                    aria-autocomplete="list"
-                                    aria-controls="search-suggestions-menu"
-                                    autoFocus
-                                />
-
-                                <button 
-                                    className="close-search-btn" 
-                                    onClick={() => { setIsSearchOpen(false); setSearchTerm(''); }}
-                                    aria-label="Fechar barra de pesquisa"
-                                >
-                                    <FaTimes size={14} aria-hidden="true" />
-                                </button>
-
-                                {showCityMenu && (
-                                    <div className="header-dropdown-menu city-dropdown" role="listbox" aria-label="Lista de cidades">
-                                        <div 
-                                            className="dropdown-item" 
-                                            role="option" 
-                                            aria-selected={!selectedCity}
-                                            onClick={() => { setSelectedCity(''); setShowCityMenu(false); }}
-                                            tabIndex="0"
-                                        >
-                                            <strong>Todas as cidades</strong>
-                                        </div>
-                                        {cities.length > 0 ? cities.map((city, idx) => (
-                                            <div 
-                                                key={idx} 
-                                                className="dropdown-item" 
-                                                role="option"
-                                                aria-selected={selectedCity === city}
-                                                onClick={() => { setSelectedCity(city); setShowCityMenu(false); }}
-                                                tabIndex="0"
-                                            >
-                                                {city}
-                                            </div>
-                                        )) : <div className="dropdown-item" role="status">Carregando locais...</div>}
+                                {showEventsMenu && (
+                                    <div className="vibz-nav-popover" role="menu">
+                                        <Link href="/eventos" className="popover-item" role="menuitem">
+                                            Todos os eventos
+                                        </Link>
+                                        <Link href="/eventos?when=today" className="popover-item" role="menuitem">
+                                            Acontecendo hoje
+                                        </Link>
+                                        <Link href="/eventos?when=week" className="popover-item" role="menuitem">
+                                            Nesta semana
+                                        </Link>
+                                        <Link href="/eventos?free=true" className="popover-item" role="menuitem">
+                                            Eventos gratuitos
+                                        </Link>
                                     </div>
                                 )}
+                            </li>
 
-                                {showSuggestions && (suggestions.length > 0 || matchedCategory) && (
-                                    <div 
-                                        id="search-suggestions-menu"
-                                        className="header-dropdown-menu suggestions-dropdown" 
-                                        role="listbox"
-                                        aria-label="Sugestões de pesquisa"
-                                    >
-                                        {matchedCategory && (
-                                            <div 
-                                                className="suggestion-item category-highlight" 
-                                                role="option"
-                                                tabIndex="0"
-                                                onClick={() => handleCategorySuggestionClick(matchedCategory)}
-                                            >
-                                                <div className="suggestion-icon"><FaLayerGroup color="#4C01B5" aria-hidden="true" /></div>
-                                                <div className="suggestion-info">
-                                                    <span className="suggestion-title">Ver tudo em <strong>{matchedCategory}</strong></span>
-                                                    <span className="suggestion-date">Explorar categoria completa</span>
-                                                </div>
-                                            </div>
-                                        )}
+                            <li className="vibz-nav-dropdown-wrapper" ref={categoriesMenuRef}>
+                                <button
+                                    type="button"
+                                    className="vibz-nav-link vibz-nav-btn"
+                                    onClick={() => {
+                                        setShowCategoriesMenu(!showCategoriesMenu);
+                                        setShowEventsMenu(false);
+                                    }}
+                                    aria-expanded={showCategoriesMenu}
+                                >
+                                    Categorias <FaChevronDown className={`chevron ${showCategoriesMenu ? 'rotate' : ''}`} size={11} />
+                                </button>
 
-                                        {suggestions.map((event) => (
-                                            <div 
-                                                key={event._id || event.id} 
-                                                className="suggestion-item" 
-                                                role="option"
-                                                tabIndex="0"
-                                                onClick={() => handleSuggestionClick(event._id || event.id)}
+                                {showCategoriesMenu && (
+                                    <div className="vibz-nav-popover categories-popover" role="menu">
+                                        {SYSTEM_CATEGORIES.map((cat) => (
+                                            <button
+                                                key={cat}
+                                                type="button"
+                                                className="popover-item"
+                                                role="menuitem"
+                                                onClick={() => handleCategorySelect(cat)}
                                             >
-                                                <Image 
-                                                    src={event.imageUrl || 'https://placehold.co/40x40/png'} 
-                                                    alt={`Capa do evento ${event.title}`} 
-                                                    width={36} height={36} 
-                                                    className="suggestion-image" 
-                                                />
-                                                <div className="suggestion-info">
-                                                    <span className="suggestion-title">{event.title}</span>
-                                                    <span className="suggestion-date">{new Date(event.date).toLocaleDateString('pt-BR')} • {event.city}</span>
-                                                </div>
-                                            </div>
+                                                {cat}
+                                            </button>
                                         ))}
                                     </div>
                                 )}
+                            </li>
+
+                            <li>
+                                <Link
+                                    href="/sobre"
+                                    className={`vibz-nav-link ${pathname === '/sobre' ? 'active' : ''}`}
+                                >
+                                    Sobre
+                                </Link>
+                            </li>
+                        </ul>
+                    </div>
+
+                    {/* CENTRO: BARRA DE BUSCA EM PÍLULA (DESKTOP) */}
+                    <div className="vibz-search-desktop" ref={searchWrapperRef} role="search">
+                        <form onSubmit={handleSearchSubmit} className="vibz-search-pill">
+                            <FaSearch className="search-pill-icon" size={14} aria-hidden="true" />
+                            <input
+                                type="text"
+                                placeholder="Buscar eventos..."
+                                value={searchTerm}
+                                onChange={(e) => setSearchTerm(e.target.value)}
+                                onFocus={() => {
+                                    if (suggestions.length > 0 || matchedCategory) setShowSuggestions(true);
+                                }}
+                                className="search-pill-input"
+                                aria-label="Buscar eventos"
+                            />
+
+                            {searchTerm && (
+                                <button
+                                    type="button"
+                                    className="search-clear-btn"
+                                    onClick={() => {
+                                        setSearchTerm('');
+                                        setSuggestions([]);
+                                        setShowSuggestions(false);
+                                    }}
+                                    aria-label="Limpar busca"
+                                >
+                                    <FaTimes size={12} />
+                                </button>
+                            )}
+
+                            <div className="search-pill-divider" />
+
+                            <button
+                                type="button"
+                                className="search-city-trigger"
+                                onClick={() => setShowCityMenu(!showCityMenu)}
+                                aria-haspopup="listbox"
+                                aria-expanded={showCityMenu}
+                                title={selectedCity || 'Todas as cidades'}
+                            >
+                                <FaMapMarkerAlt size={12} />
+                                <span>{selectedCity || 'Cidade'}</span>
+                            </button>
+                        </form>
+
+                        {/* Dropdown de Cidades */}
+                        {showCityMenu && (
+                            <div className="header-dropdown-menu city-dropdown" role="listbox">
+                                <div
+                                    className={`dropdown-item ${!selectedCity ? 'selected' : ''}`}
+                                    role="option"
+                                    aria-selected={!selectedCity}
+                                    onClick={() => {
+                                        setSelectedCity('');
+                                        setShowCityMenu(false);
+                                    }}
+                                >
+                                    <strong>Todas as cidades</strong>
+                                </div>
+                                {cities.length > 0 ? (
+                                    cities.map((city, idx) => (
+                                        <div
+                                            key={idx}
+                                            className={`dropdown-item ${selectedCity === city ? 'selected' : ''}`}
+                                            role="option"
+                                            aria-selected={selectedCity === city}
+                                            onClick={() => {
+                                                setSelectedCity(city);
+                                                setShowCityMenu(false);
+                                            }}
+                                        >
+                                            {city}
+                                        </div>
+                                    ))
+                                ) : (
+                                    <div className="dropdown-item muted">Nenhuma cidade listada</div>
+                                )}
+                            </div>
+                        )}
+
+                        {/* Dropdown de Sugestões */}
+                        {showSuggestions && (suggestions.length > 0 || matchedCategory) && (
+                            <div className="header-dropdown-menu suggestions-dropdown" role="listbox">
+                                {matchedCategory && (
+                                    <div
+                                        className="suggestion-item category-highlight"
+                                        role="option"
+                                        onClick={() => handleCategorySelect(matchedCategory)}
+                                    >
+                                        <div className="suggestion-icon">
+                                            <FaLayerGroup color="#6D00FF" aria-hidden="true" />
+                                        </div>
+                                        <div className="suggestion-info">
+                                            <span className="suggestion-title">
+                                                Ver tudo em <strong>{matchedCategory}</strong>
+                                            </span>
+                                            <span className="suggestion-date">Explorar categoria completa</span>
+                                        </div>
+                                    </div>
+                                )}
+
+                                {suggestions.map((event) => (
+                                    <div
+                                        key={event._id || event.id}
+                                        className="suggestion-item"
+                                        role="option"
+                                        onClick={() => handleSuggestionClick(event)}
+                                    >
+                                        <Image
+                                            src={event.imageUrl || 'https://placehold.co/40x40/png'}
+                                            alt={event.title}
+                                            width={38}
+                                            height={38}
+                                            className="suggestion-image"
+                                        />
+                                        <div className="suggestion-info">
+                                            <span className="suggestion-title">{event.title}</span>
+                                            <span className="suggestion-date">
+                                                {new Date(event.date).toLocaleDateString('pt-BR')} • {event.city}
+                                            </span>
+                                        </div>
+                                    </div>
+                                ))}
                             </div>
                         )}
                     </div>
+
+                    {/* DIREITA: NOTIFICAÇÕES, CTA DIVULGAR EVENTO, AVATAR E MENU MOBILE */}
+                    <div className="vibz-right-area">
+                        {/* Notificações Reais (Exibidas apenas quando logado) */}
+                        <NotificationBell isLoggedIn={isLoggedIn} />
+
+                        {/* Usuário Logado ou Entrar (Desktop) */}
+                        <div className="desktop-only">
+                            {isLoggedIn ? (
+                                <div className="vibz-user-capsule" ref={userDropdownRef}>
+                                    <button
+                                        type="button"
+                                        className={`vibz-avatar-btn ${showUserDropdown ? 'active' : ''}`}
+                                        onClick={() => setShowUserDropdown(!showUserDropdown)}
+                                        aria-haspopup="true"
+                                        aria-expanded={showUserDropdown}
+                                        aria-label="Menu do usuário"
+                                    >
+                                        {user?.avatar ? (
+                                            <img src={user.avatar} alt={user.name} className="vibz-avatar-img" />
+                                        ) : (
+                                            <span className="vibz-avatar-initials">
+                                                {getUserInitials(user?.name)}
+                                            </span>
+                                        )}
+                                    </button>
+
+                                    <div
+                                        className={`vibz-dropdown ${showUserDropdown ? 'show' : ''}`}
+                                        role="menu"
+                                    >
+                                        <div className="dropdown-user-info">
+                                            <span className="greeting">Olá,</span>
+                                            <strong>{user?.name?.split(' ')[0]}</strong>
+                                        </div>
+                                        <div className="dropdown-divider" />
+
+                                        <button
+                                            type="button"
+                                            className="dropdown-item"
+                                            role="menuitem"
+                                            onClick={() => {
+                                                setShowUserDropdown(false);
+                                                router.push('/perfil');
+                                            }}
+                                        >
+                                            <FaTicketAlt /> Meus Ingressos & Salvos
+                                        </button>
+
+                                        <button
+                                            type="button"
+                                            className="dropdown-item"
+                                            role="menuitem"
+                                            onClick={() => {
+                                                setShowUserDropdown(false);
+                                                router.push('/dashboard');
+                                            }}
+                                        >
+                                            <FaCalendarPlus /> Meu Painel (Produtor)
+                                        </button>
+
+                                        <div className="dropdown-divider" />
+
+                                        <button
+                                            type="button"
+                                            className="dropdown-item logout"
+                                            role="menuitem"
+                                            onClick={handleLogout}
+                                        >
+                                            <FaSignOutAlt /> Sair
+                                        </button>
+                                    </div>
+                                </div>
+                            ) : (
+                                <Link href="/login" className="vibz-btn-ghost">
+                                    Entrar
+                                </Link>
+                            )}
+                        </div>
+
+                        {/* Botão Hambúrguer (Apenas Mobile) */}
+                        <button
+                            type="button"
+                            className="vibz-mobile-menu-btn mobile-only"
+                            onClick={() => setIsMobileDrawerOpen(!isMobileDrawerOpen)}
+                            aria-label={isMobileDrawerOpen ? 'Fechar menu' : 'Abrir menu'}
+                            aria-expanded={isMobileDrawerOpen}
+                        >
+                            {isMobileDrawerOpen ? <FaTimes size={20} /> : <FaBars size={20} />}
+                        </button>
+                    </div>
+                </nav>
+            </header>
+
+            {/* DRAWER LATERAL MOBILE */}
+            {isMobileDrawerOpen && (
+                <div className="vibz-mobile-overlay" onClick={() => setIsMobileDrawerOpen(false)}>
+                    <aside
+                        className="vibz-mobile-drawer"
+                        onClick={(e) => e.stopPropagation()}
+                        aria-label="Menu de navegação mobile"
+                    >
+                        <div className="drawer-header">
+                            <img src="/img/vibe_site.png" alt="Vibz" className="drawer-logo" />
+                            <button
+                                type="button"
+                                className="drawer-close-btn"
+                                onClick={() => setIsMobileDrawerOpen(false)}
+                                aria-label="Fechar menu"
+                            >
+                                <FaTimes size={18} />
+                            </button>
+                        </div>
+
+                        {/* Busca no Drawer Mobile */}
+                        <form onSubmit={handleSearchSubmit} className="drawer-search-box">
+                            <FaSearch size={14} className="drawer-search-icon" />
+                            <input
+                                type="text"
+                                placeholder="Buscar eventos, shows..."
+                                value={searchTerm}
+                                onChange={(e) => setSearchTerm(e.target.value)}
+                            />
+                        </form>
+
+                        {/* Filtro de Cidade Mobile */}
+                        <div className="drawer-city-select">
+                            <FaMapMarkerAlt size={14} color="#6D00FF" />
+                            <select
+                                value={selectedCity}
+                                onChange={(e) => setSelectedCity(e.target.value)}
+                                aria-label="Selecionar cidade"
+                            >
+                                <option value="">Todas as cidades</option>
+                                {cities.map((city, idx) => (
+                                    <option key={idx} value={city}>
+                                        {city}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+
+                        <div className="drawer-section">
+                            <span className="drawer-section-title">Menu</span>
+                            <Link href="/" className="drawer-link">
+                                <FaHome /> Início
+                            </Link>
+                            <Link href="/eventos" className="drawer-link">
+                                <FaCalendarAlt /> Todos os Eventos
+                            </Link>
+                            <Link href="/sobre" className="drawer-link">
+                                <FaInfoCircle /> Sobre a Vibz
+                            </Link>
+                            <Link
+                                href={isLoggedIn ? '/dashboard' : '/login'}
+                                className="drawer-link highlight"
+                            >
+                                <FaPlusCircle /> Divulgar Evento
+                            </Link>
+                        </div>
+
+                        <div className="drawer-section">
+                            <span className="drawer-section-title">Categorias</span>
+                            <div className="drawer-categories-grid">
+                                {SYSTEM_CATEGORIES.map((cat) => (
+                                    <button
+                                        key={cat}
+                                        type="button"
+                                        className="drawer-cat-pill"
+                                        onClick={() => handleCategorySelect(cat)}
+                                    >
+                                        {cat}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+
+                        <div className="drawer-footer">
+                            {isLoggedIn ? (
+                                <button type="button" className="drawer-logout-btn" onClick={handleLogout}>
+                                    <FaSignOutAlt /> Sair da conta ({user?.name?.split(' ')[0]})
+                                </button>
+                            ) : (
+                                <Link href="/login" className="drawer-login-btn">
+                                    Entrar ou Criar Conta
+                                </Link>
+                            )}
+                        </div>
+                    </aside>
                 </div>
+            )}
+
+            {/* BARRA INFERIOR FIXA (MOBILE APP-LIKE NAVIGATION) */}
+            <nav className="vibz-mobile-bottom-nav" aria-label="Navegação inferior mobile">
+                <Link
+                    href="/"
+                    className={`bottom-nav-item ${pathname === '/' ? 'active' : ''}`}
+                >
+                    <FaHome size={19} />
+                    <span>Início</span>
+                </Link>
+
+                <Link
+                    href={isLoggedIn ? '/perfil' : '/login'}
+                    className={`bottom-nav-item ${pathname === '/meus-ingressos' ? 'active' : ''}`}
+                >
+                    <FaHeart size={18} />
+                    <span>Favoritos</span>
+                </Link>
+
+                <Link
+                    href="/eventos"
+                    className={`bottom-nav-item ${pathname?.startsWith('/eventos') ? 'active' : ''}`}
+                >
+                    <FaCalendarAlt size={18} />
+                    <span>Eventos</span>
+                </Link>
+
+                <Link
+                    href={isLoggedIn ? '/perfil' : '/login'}
+                    className={`bottom-nav-item ${pathname === '/perfil' || pathname === '/dashboard' ? 'active' : ''}`}
+                >
+                    <FaUser size={18} />
+                    <span>Perfil</span>
+                </Link>
             </nav>
-        </header>
+        </>
     );
 }

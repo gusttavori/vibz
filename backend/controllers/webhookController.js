@@ -4,6 +4,7 @@ const prisma = new PrismaClient();
 const crypto = require('crypto');
 const { generateAndSendTickets } = require('./ticketController');
 const { sendNewSaleEmail } = require('../services/emailService');
+const { createNotification } = require('../utils/notify');
 
 const handleStripeWebhook = async (req, res) => {
     const sig = req.headers['stripe-signature'];
@@ -28,7 +29,7 @@ const handleStripeWebhook = async (req, res) => {
         // --- 1. ATIVAÇÃO DE DESTAQUE ---
         if (metadata && metadata.type === 'EVENT_HIGHLIGHT') {
             try {
-                await prisma.event.update({
+                const highlightedEvent = await prisma.event.update({
                     where: { id: metadata.eventId },
                     data: { 
                         highlightStatus: 'paid',
@@ -37,6 +38,15 @@ const handleStripeWebhook = async (req, res) => {
                         highlightPaymentLink: null 
                     }
                 });
+
+                await createNotification({
+                    userId: highlightedEvent.organizerId,
+                    title: 'Destaque ativado! 🚀',
+                    message: `"${highlightedEvent.title}" já está em exibição na vitrine patrocinada da Vibz.`,
+                    type: 'highlight',
+                    link: `/evento/${highlightedEvent.id}`
+                });
+
                 console.log('✅ Evento destacado com sucesso!');
             } catch (err) { console.error('Erro ao destacar:', err); }
         }
@@ -136,15 +146,33 @@ const handleStripeWebhook = async (req, res) => {
 
                 console.log("🎟️ Ingressos gerados, estoque consolidado e Livro-Razão atualizado.");
 
-                // 📧 E-mails executados fora da transação do banco (segurança de performance)
+                // 📧 E-mails e 🔔 Notificações executados fora da transação do banco
+                const totalTickets = existingOrder.items.reduce((acc, item) => acc + item.quantity, 0);
+
                 const user = await prisma.user.findUnique({ where: { id: existingOrder.userId } });
                 if (user) {
                     await generateAndSendTickets(existingOrder, stripeEmail || user.email, stripeName || user.name).catch(console.error);
                 }
 
+                await createNotification({
+                    userId: existingOrder.userId,
+                    title: 'Ingresso(s) confirmado(s)! 🎟️',
+                    message: `Sua compra de ${totalTickets} ingresso(s) para "${existingOrder.event?.title || 'o evento'}" foi aprovada.`,
+                    type: 'ticket',
+                    link: '/meus-ingressos'
+                });
+
+                if (existingOrder.event?.organizerId) {
+                    await createNotification({
+                        userId: existingOrder.event.organizerId,
+                        title: 'Nova venda realizada! 💰',
+                        message: `${totalTickets} ingresso(s) vendido(s) para "${existingOrder.event.title}".`,
+                        type: 'ticket',
+                        link: '/dashboard/meus-eventos'
+                    });
+                }
+
                 if (existingOrder.event && existingOrder.event.organizer) {
-                    const totalTickets = existingOrder.items.reduce((acc, item) => acc + item.quantity, 0);
-                    // Avisa o organizador convertendo os centavos de volta pra R$ só no email
                     const organizadorGanhoReal = existingOrder.subtotal / 100;
                     await sendNewSaleEmail(existingOrder.event.organizer.email, existingOrder.event.organizer.name, existingOrder.event.title, totalTickets, organizadorGanhoReal).catch(() => {});
                 }

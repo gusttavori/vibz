@@ -5,6 +5,19 @@ const crypto = require('crypto');
 const { generateAndSendTickets } = require('./ticketController');
 const { sendNewSaleEmail } = require('../services/emailService');
 
+const createEventSlug = (title) => {
+    if (!title) return '';
+    return title
+        .toString()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim()
+        .replace(/[^a-z0-9\s-]/g, '')
+        .replace(/\s+/g, '-')
+        .replace(/-+/g, '-');
+};
+
 const connectStripeAccount = async (req, res) => {
     try {
         const userId = req.user.id;
@@ -68,7 +81,7 @@ const validateCoupon = async (req, res) => {
         // Validação de evento/parceiro
         const event = await prisma.event.findUnique({ where: { id: eventId } });
         if (!event) return res.status(404).json({ message: 'Evento não encontrado.' });
-        
+
         if (coupon.partnerId && coupon.partnerId !== event.partnerId) {
             return res.status(400).json({ message: 'Este cupom não é válido para este evento.' });
         }
@@ -113,7 +126,7 @@ const createCheckoutSession = async (req, res) => {
 
         const event = await prisma.event.findUnique({
             where: { id: eventId },
-            include: { organizer: true } 
+            include: { organizer: true }
         });
 
         if (!event) return res.status(404).json({ message: 'Evento não encontrado.' });
@@ -174,7 +187,7 @@ const createCheckoutSession = async (req, res) => {
                     _sum: { quantity: true },
                     where: { ticketTypeId, expiresAt: { gt: new Date() } }
                 });
-                
+
                 const reservedCount = activeReservations._sum.quantity || 0;
                 const available = tType.quantity - tType.sold - reservedCount;
 
@@ -190,20 +203,20 @@ const createCheckoutSession = async (req, res) => {
                     _sum: { quantity: true },
                     where: { userId, ticketTypeId, expiresAt: { gt: new Date() } }
                 });
-                
+
                 const totalUserHas = userBoughtCount + (userReservedCount._sum.quantity || 0);
                 const maxAllowed = tType.maxPerUser || 4;
-                
+
                 if ((totalUserHas + quantity) > maxAllowed) {
                     throw new Error(`O limite para "${tType.name}" é de ${maxAllowed} ingresso(s) por pessoa.`);
                 }
 
                 // Cria a reserva blindada de 5 minutos
-                const expiresAt = new Date(Date.now() + 5 * 60 * 1000); 
+                const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
                 const reservation = await tx.ticketReservation.create({
                     data: { userId, eventId, ticketTypeId, quantity, expiresAt }
                 });
-                
+
                 reservations.push(reservation);
                 items.push({
                     ticketTypeId: tType.id,
@@ -221,7 +234,7 @@ const createCheckoutSession = async (req, res) => {
         // ============================================
         const itemsToProcess = reservationResult.items;
         const orderItemsData = [];
-        
+
         let totalBaseAmount = 0; // Valor bruto dos ingressos (vai para o organizador)
         let totalTicketsQuantity = 0;
 
@@ -244,7 +257,7 @@ const createCheckoutSession = async (req, res) => {
             }
 
             // REGRA: A taxa Vibz nunca pode ser zerada.
-            if (discountAmount >= platformFee) discountAmount = platformFee - 1; 
+            if (discountAmount >= platformFee) discountAmount = platformFee - 1;
         }
 
         const totalPaid = totalBaseAmount + platformFee - discountAmount;
@@ -280,13 +293,13 @@ const createCheckoutSession = async (req, res) => {
                     });
                 }
             }
-            
+
             // Registra o uso do cupom (se houver) e deleta as reservas
             if (validCoupon) {
                 await prisma.couponUsage.create({ data: { userId, couponId: validCoupon.id, orderId: newOrder.id } });
             }
             await prisma.ticketReservation.deleteMany({ where: { id: { in: reservationResult.reservations.map(r => r.id) } }});
-            
+
             // Disparos
             const user = await prisma.user.findUnique({ where: { id: userId } });
             if (user) generateAndSendTickets(newOrder, user.email, user.name).catch(() => {});
@@ -308,7 +321,7 @@ const createCheckoutSession = async (req, res) => {
         });
 
         const line_items = [];
-        
+
         // 1. Linha(s) dos Ingressos
         for (const item of itemsToProcess) {
             if (item.unitPrice > 0) {
@@ -316,7 +329,7 @@ const createCheckoutSession = async (req, res) => {
                     price_data: {
                         currency: 'brl',
                         product_data: { name: `${item.name} - ${item.batchName || 'Lote Único'}` },
-                        unit_amount: item.unitPrice, 
+                        unit_amount: item.unitPrice,
                     },
                     quantity: item.quantity,
                 });
@@ -326,15 +339,15 @@ const createCheckoutSession = async (req, res) => {
         // 2. Linha da Taxa Vibz (separada e abatida do cupom)
         const taxaLiquida = platformFee - discountAmount;
         if (taxaLiquida > 0) {
-            const feeName = discountAmount > 0 
-                ? `Taxa de Conveniência (Cupom aplicado: -${(discountAmount/100).toLocaleString('pt-BR', {style:'currency', currency:'BRL'})})` 
+            const feeName = discountAmount > 0
+                ? `Taxa de Conveniência (Cupom aplicado: -${(discountAmount/100).toLocaleString('pt-BR', {style:'currency', currency:'BRL'})})`
                 : `Taxa de Conveniência (10%)`;
 
             line_items.push({
                 price_data: {
                     currency: 'brl',
                     product_data: { name: feeName },
-                    unit_amount: taxaLiquida, 
+                    unit_amount: taxaLiquida,
                 },
                 quantity: 1,
             });
@@ -342,6 +355,7 @@ const createCheckoutSession = async (req, res) => {
 
         const participantsJSON = JSON.stringify(participantData || []).substring(0, 499);
         const reservationIds = reservationResult.reservations.map(r => r.id);
+        const eventSlug = event.slug || createEventSlug(event.title) || eventId;
 
         const session = await stripe.checkout.sessions.create({
             payment_method_types: ['card', 'pix'],
@@ -349,7 +363,7 @@ const createCheckoutSession = async (req, res) => {
             line_items,
             payment_intent_data: { transfer_group: order.id },
             success_url: `${clientUrl}/sucesso?session_id={CHECKOUT_SESSION_ID}`,
-            cancel_url: `${clientUrl}/evento/${eventId}`,
+            cancel_url: `${clientUrl}/evento/${eventSlug}`,
             metadata: {
                 type: 'TICKET_SALE',
                 orderId: order.id,

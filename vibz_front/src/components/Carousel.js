@@ -3,118 +3,287 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
-import { FaChevronLeft, FaChevronRight, FaTicketAlt, FaMapMarkerAlt } from 'react-icons/fa';
+import {
+  FaChevronLeft,
+  FaChevronRight,
+  FaArrowRight,
+  FaMapMarkerAlt,
+  FaCalendarAlt
+} from 'react-icons/fa';
 import './Carousel.css';
+
+const createEventSlug = (title) => {
+  if (!title) return '';
+  return title
+    .toString()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9\s-]/g, '')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-');
+};
 
 const Carousel = ({ events = [] }) => {
   const router = useRouter();
   const [currentSlide, setCurrentSlide] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
 
+  const slides = [
+    ...events.map((ev) => ({
+      id: ev._id || ev.id,
+      isBrandHero: false,
+      event: ev
+    })),
+    {
+      id: 'hero-brand-slide',
+      isBrandHero: true,
+      titlePrefix: 'Descubra os melhores ',
+      titleHighlight: 'eventos',
+      titleSuffix: ' da sua região.',
+      subtitle: 'Shows, festas, esportes e muito mais, tudo em um só lugar.',
+      ctaLabel: 'Explorar eventos'
+    }
+  ];
+
+  const totalSlides = slides.length;
+
   const nextSlide = useCallback(() => {
-    setCurrentSlide((prev) => (prev + 1) % events.length);
-  }, [events.length]);
+    setCurrentSlide((prev) => (prev + 1) % totalSlides);
+  }, [totalSlides]);
 
   const prevSlide = () => {
-    setCurrentSlide((prev) => (prev === 0 ? events.length - 1 : prev - 1));
+    setCurrentSlide((prev) => (prev === 0 ? totalSlides - 1 : prev - 1));
   };
 
   useEffect(() => {
-    if (events.length <= 1 || isPaused) return;
-    const interval = setInterval(nextSlide, 5000); 
+    if (totalSlides <= 1 || isPaused) return;
+    const interval = setInterval(nextSlide, 5500);
     return () => clearInterval(interval);
-  }, [events.length, isPaused, nextSlide]);
+  }, [totalSlides, isPaused, nextSlide]);
 
-  const handleSlideClick = (eventId) => {
-    router.push(`/evento/${eventId}`);
+  const handleExploreClick = (e) => {
+    e.stopPropagation();
+    const mainSection = document.getElementById('conteudo-principal');
+    if (mainSection) {
+      mainSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+      router.push('/eventos');
+    }
   };
 
-  const getDateParts = (dateString) => {
+  const handleEventClick = (ev) => {
+    if (!ev) return;
+    const eventSlug = ev.slug || createEventSlug(ev.title) || ev._id || ev.id;
+    if (eventSlug) {
+      router.push(`/evento/${eventSlug}`);
+    }
+  };
+
+  const formatEventDate = (dateString) => {
+    if (!dateString) return '';
     const date = new Date(dateString);
-    return {
-      day: date.getDate().toString().padStart(2, '0'),
-      month: date.toLocaleDateString('pt-BR', { month: 'short' }).replace('.', '').toUpperCase()
-    };
+    if (isNaN(date.getTime())) return '';
+    const day = date.getDate().toString().padStart(2, '0');
+    const month = date
+      .toLocaleDateString('pt-BR', { month: 'short' })
+      .replace('.', '')
+      .toUpperCase();
+    return `${day} ${month}`;
   };
-
-  if (!events || events.length === 0) return null;
 
   return (
-    <div 
-      className="hero-carousel"
+    <section
+      className="hero-carousel-wrapper"
+      aria-label="Destaques principais"
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
     >
-      <div className="carousel-track">
-        {events.map((event, index) => {
-          const isActive = index === currentSlide;
-          const { day, month } = getDateParts(event.date);
+      <div className="hero-carousel-card">
+        <div className="carousel-track">
+          {slides.map((slide, index) => {
+            const isActive = index === currentSlide;
 
-          return (
-            <div 
-              key={event._id || index}
-              className={`hero-slide ${isActive ? 'active' : ''}`}
-              onClick={() => handleSlideClick(event._id)}
-              /* REMOVIDO: O position relative que estava quebrando o layout */
-            >
-            <Image src={event.imageUrl} 
-              alt="" fill priority={true} 
-              style={{ objectFit: 'cover' }}
-              />
+            if (slide.isBrandHero) {
+              return (
+                <div
+                  key={slide.id}
+                  className={`hero-slide ${isActive ? 'active' : ''}`}
+                  aria-hidden={!isActive}
+                >
+                  {/* Coluna Esquerda: Texto */}
+                  <div className="hero-info-col">
+                    <div className="hero-info-content">
+                      <span className="hero-brand-tag">Agenda Cultural Vibz</span>
 
-              {/* Overlay Escuro */}
-              <div className="hero-overlay" style={{ zIndex: 1 }}></div>
+                      <h1 className="hero-main-heading">
+                        {slide.titlePrefix}
+                        <span className="hero-highlight-word">{slide.titleHighlight}</span>
+                        {slide.titleSuffix}
+                      </h1>
 
-              <div className="hero-content-wrapper" style={{ zIndex: 2 }}>
-                <div className="hero-glass-card">
-                  
-                  <div className="hero-info-top">
-                    <h2 className="hero-title">{event.title}</h2>
-                    <div className="hero-meta">
-                      <span><FaMapMarkerAlt size={12}/> {event.location || event.city}</span>
-                      {event.category && <span>• {event.category}</span>}
+                      <p className="hero-subtitle">{slide.subtitle}</p>
+
+                      <div className="hero-actions-row">
+                        <button
+                          type="button"
+                          className="hero-cta-pill"
+                          onClick={handleExploreClick}
+                        >
+                          <span>{slide.ctaLabel}</span>
+                          <FaArrowRight size={13} aria-hidden="true" />
+                        </button>
+                      </div>
                     </div>
                   </div>
 
-                  <div className="hero-card-footer">
-                    <div className="hero-date-badge">
-                      <span className="hero-day">{day}</span>
-                      <span className="hero-month">{month}</span>
+                  {/* Coluna Direita: Arte Gráfica da Marca */}
+                  <div className="hero-media-col">
+                    <div className="hero-brand-artwork">
+                      <div className="brand-orb orb-1" />
+                      <div className="brand-orb orb-2" />
+                      <div className="brand-artwork-content">
+                        <img
+                          src="/img/vibe_site.png"
+                          alt="Vibz"
+                          className="brand-artwork-logo"
+                        />
+                        <p>Cultura. Movimento. Experiências.</p>
+                      </div>
                     </div>
-                    
-                    <button className="hero-cta-btn">
-                      <FaTicketAlt /> Garantir Ingressos
-                    </button>
                   </div>
+                </div>
+              );
+            }
 
+            const ev = slide.event;
+            const formattedDate = formatEventDate(ev.date);
+
+            return (
+              <div
+                key={slide.id || index}
+                className={`hero-slide is-clickable ${isActive ? 'active' : ''}`}
+                onClick={() => handleEventClick(ev)}
+                role="button"
+                tabIndex={isActive ? 0 : -1}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    handleEventClick(ev);
+                  }
+                }}
+                aria-hidden={!isActive}
+              >
+                {/* Coluna Esquerda: Informações do Evento */}
+                <div className="hero-info-col">
+                  <div className="hero-info-content">
+                    <div className="hero-event-badges">
+                      {ev.category && (
+                        <span className="hero-category-pill">{ev.category}</span>
+                      )}
+                      {formattedDate && (
+                        <span className="hero-date-pill">
+                          <FaCalendarAlt size={11} aria-hidden="true" /> {formattedDate}
+                        </span>
+                      )}
+                    </div>
+
+                    <h2 className="hero-event-heading">{ev.title}</h2>
+
+                    <p className="hero-event-location">
+                      <FaMapMarkerAlt size={14} aria-hidden="true" />
+                      <span>
+                        {ev.location
+                          ? `${ev.location}${ev.city ? ` • ${ev.city}` : ''}`
+                          : ev.city || 'Local a confirmar'}
+                      </span>
+                    </p>
+
+                    <div className="hero-actions-row">
+                      <button
+                        type="button"
+                        className="hero-cta-pill"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleEventClick(ev);
+                        }}
+                      >
+                        <span>Garantir ingressos</span>
+                        <FaArrowRight size={13} aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Coluna Direita: Imagem 100% Limpa e Sem Sobreposição */}
+                <div className="hero-media-col">
+                  <div className="hero-clean-image-frame">
+                    {ev.imageUrl && (
+                      <Image
+                        src={ev.imageUrl}
+                        alt={ev.title}
+                        fill
+                        priority={index === 0}
+                        sizes="(max-width: 768px) 100vw, 760px"
+                        className="hero-event-img"
+                      />
+                    )}
+                  </div>
                 </div>
               </div>
+            );
+          })}
+        </div>
+
+        {/* Controles posicionados na base da coluna esquerda (nunca cobrem a imagem) */}
+        {totalSlides > 1 && (
+          <div className="hero-controls-bar">
+            <div className="hero-indicators" role="tablist" aria-label="Slides do destaque">
+              {slides.map((s, index) => (
+                <button
+                  key={s.id || index}
+                  type="button"
+                  role="tab"
+                  aria-selected={index === currentSlide}
+                  aria-label={`Ir para slide ${index + 1}`}
+                  className={`hero-dot-indicator ${index === currentSlide ? 'active' : ''}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setCurrentSlide(index);
+                  }}
+                />
+              ))}
             </div>
-          );
-        })}
-      </div>
 
-      {events.length > 1 && (
-        <>
-          <button className="hero-nav prev" onClick={(e) => { e.stopPropagation(); prevSlide(); }} style={{ zIndex: 3 }}>
-            <FaChevronLeft />
-          </button>
-          <button className="hero-nav next" onClick={(e) => { e.stopPropagation(); nextSlide(); }} style={{ zIndex: 3 }}>
-            <FaChevronRight />
-          </button>
-
-          <div className="hero-indicators" style={{ zIndex: 3 }}>
-            {events.map((_, index) => (
-              <span
-                key={index}
-                className={`hero-dot-indicator ${index === currentSlide ? 'active' : ''}`}
-                onClick={(e) => { e.stopPropagation(); setCurrentSlide(index); }}
-              ></span>
-            ))}
+            <div className="hero-arrows-group">
+              <button
+                type="button"
+                className="hero-nav-circle"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  prevSlide();
+                }}
+                aria-label="Slide anterior"
+              >
+                <FaChevronLeft size={12} />
+              </button>
+              <button
+                type="button"
+                className="hero-nav-circle"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  nextSlide();
+                }}
+                aria-label="Próximo slide"
+              >
+                <FaChevronRight size={12} />
+              </button>
+            </div>
           </div>
-        </>
-      )}
-    </div>
+        )}
+      </div>
+    </section>
   );
 };
 

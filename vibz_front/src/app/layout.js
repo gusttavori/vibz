@@ -1,4 +1,4 @@
-import { Inter } from "next/font/google";
+import { Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import "./Auth.css";
 
@@ -10,7 +10,12 @@ import VLibrasWidget from "@/components/VLibrasWidget";
 import CookieConsent from "@/components/CookieConsent";
 import AnalyticsConsent from "@/components/AnalyticsConsent";
 
-const inter = Inter({ subsets: ["latin"] });
+const plusJakarta = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700", "800"],
+  variable: "--font-jakarta",
+  display: "swap",
+});
 
 // METADADOS OTIMIZADOS PARA SEO E COMPARTILHAMENTO
 export const metadata = {
@@ -68,7 +73,6 @@ export const metadata = {
   robots: {
     index: true,
     follow: true,
-
     googleBot: {
       index: true,
       follow: true,
@@ -80,7 +84,7 @@ export const metadata = {
 };
 
 export const viewport = {
-  themeColor: "#4C01B5",
+  themeColor: "#6D00FF",
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
@@ -89,11 +93,10 @@ export const viewport = {
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="pt-BR">
-      <body className={inter.className}>
+    <html lang="pt-BR" className={plusJakarta.variable}>
+      <body className={plusJakarta.className}>
         <PWACleaner />
 
-        {/* 🛡️ SEGURANÇA: Utilização de variável de ambiente para o Client ID */}
         <GoogleOAuthProvider
           clientId={process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || ""}
         >

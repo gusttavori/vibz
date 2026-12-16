@@ -5,6 +5,7 @@ const jwt = require('jsonwebtoken');
 const nodemailer = require('nodemailer');
 const { OAuth2Client } = require('google-auth-library');
 const { z } = require('zod'); 
+const { createNotification } = require('../utils/notify');
 
 const googleClient = new OAuth2Client(
     process.env.GOOGLE_CLIENT_ID,
@@ -109,6 +110,14 @@ const registerUser = async (req, res) => {
         
         // ENVIA O TOKEN VIA COOKIE SEGURO
         res.cookie('vibz_token', token, cookieOptions);
+
+        await createNotification({
+            userId: user.id,
+            title: 'Bem-vindo à Vibz! 🎉',
+            message: 'Explore a agenda cultural da cidade ou divulgue seu próprio evento.',
+            type: 'info',
+            link: '/eventos'
+        });
         
         // RETORNA OS DADOS SEM O TOKEN EXPOSTO NO JSON
         res.status(201).json({ msg: 'Sucesso!', user: { id: user.id, _id: user.id, name: user.name, email: user.email } });
@@ -197,6 +206,15 @@ const googleLogin = async (req, res) => {
                     isAdmin: false
                 }
             });
+
+            await createNotification({
+                userId: user.id,
+                title: 'Bem-vindo à Vibz! 🎉',
+                message: 'Explore a agenda cultural da cidade ou divulgue seu próprio evento.',
+                type: 'info',
+                link: '/eventos'
+            });
+
             const token = generateToken(user.id);
             res.cookie('vibz_token', token, cookieOptions);
             return res.status(201).json({ msg: "Cadastro Google OK!", user: { id: user.id, _id: user.id, name: user.name, email: user.email } });
