@@ -40,6 +40,12 @@ export const metadata = {
 
   manifest: "/manifest.json",
 
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "Vibz",
+  },
+
   icons: {
     apple: "/icons/icon-192x192.png",
   },
@@ -84,11 +90,12 @@ export const metadata = {
 };
 
 export const viewport = {
-  themeColor: "#6D00FF",
+  themeColor: "#ffffff",
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
   userScalable: false,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({ children }) {
