@@ -851,7 +851,7 @@
   }
 }
 
-/@media (max-width: 900px) {
+@media (max-width: 900px) {
   .mkt-premium-content {
     grid-template-columns: 1fr;
     text-align: center;
