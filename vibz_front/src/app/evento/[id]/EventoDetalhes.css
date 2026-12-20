@@ -1174,7 +1174,7 @@
     position: fixed;
     left: 0;
     right: 0;
-    bottom: var(--mobile-nav-height, 68px);
+    bottom: calc(var(--mobile-nav-height, 68px) + env(safe-area-inset-bottom, 0px));
     height: 68px;
     padding: 0 16px;
     background: rgba(255, 255, 255, 0.96);

@@ -842,12 +842,12 @@
   }
 
   /* Barra fixa inferior igual ao app */
-  .vibz-mobile-bottom-nav {
+.vibz-mobile-bottom-nav {
     position: fixed;
     bottom: 0;
     left: 0;
     right: 0;
-    height: var(--mobile-nav-height, 68px);
+    height: calc(var(--mobile-nav-height, 68px) + env(safe-area-inset-bottom, 0px));
     background: #ffffff;
     border-top: 1px solid var(--vibz-border, #e5e7eb);
     box-shadow: 0 -4px 16px rgba(17, 24, 39, 0.05);
@@ -855,15 +855,17 @@
     grid-template-columns: repeat(4, 1fr);
     align-items: center;
     z-index: 1500;
-    padding-bottom: env(safe-area-inset-bottom, 0px);
+    padding-top: 6px;
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 6px);
   }
 
-  .bottom-nav-item {
+.bottom-nav-item {
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 4px;
+    padding: 4px 0;
     text-decoration: none;
     color: var(--vibz-text-muted, #9ca3af);
     font-size: 0.72rem;

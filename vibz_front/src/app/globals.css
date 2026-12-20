@@ -179,7 +179,7 @@ code {
 
 @media (max-width: 768px) {
   .cookie-consent {
-    bottom: calc(var(--mobile-nav-height) + 14px);
+    bottom: calc(var(--mobile-nav-height) + env(safe-area-inset-bottom, 0px) + 14px);
     padding: 18px;
   }
 }
