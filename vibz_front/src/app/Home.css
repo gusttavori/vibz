@@ -10,7 +10,7 @@
   font-family: inherit;
   background-color: var(--vibz-bg-page, #f8f9fb);
   color: var(--vibz-text-main, #111827);
-  overflow-x: hidden;
+  overflow-x: clip;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
@@ -902,11 +902,6 @@
 }
 
 @media (max-width: 768px) {
-  /* Espaço extra para a barra inferior fixa no mobile */
-  .home-container {
-    padding-bottom: var(--mobile-nav-height, 68px);
-  }
-
   .categories-section {
     padding: 14px 16px 28px;
   }

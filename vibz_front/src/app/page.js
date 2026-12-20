@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { useState, useEffect, useRef, useCallback, Suspense } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
 import {
@@ -36,6 +36,19 @@ import './Home.css';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
 
+const CATEGORY_KEY_MAP = {
+  'Festas e Shows': 'festas',
+  'Teatro e Cultura': 'teatro',
+  'Acadêmico': 'academico',
+  'Congressos e Convenções': 'congressos',
+  'Religioso': 'religioso',
+  'Esportes': 'esportes',
+  'Gastronomia': 'gastronomia',
+  'Cursos e Workshops': 'cursos',
+  'Cursos': 'cursos',
+  'Bares e Entretenimento': 'bares'
+};
+
 const createEventSlug = (title) => {
   if (!title) return '';
   return title
@@ -48,6 +61,19 @@ const createEventSlug = (title) => {
     .replace(/\s+/g, '-')
     .replace(/-+/g, '-');
 };
+
+function CategoryParamWatcher({ onCategory }) {
+  const searchParams = useSearchParams();
+  const category = searchParams.get('category');
+
+  useEffect(() => {
+    if (category) {
+      onCategory(category);
+    }
+  }, [category, onCategory]);
+
+  return null;
+}
 
 export default function Home() {
   const router = useRouter();
@@ -95,11 +121,13 @@ export default function Home() {
   });
 
   const [favoritedEventIds, setFavoritedEventIds] = useState([]);
+  const [pendingCategory, setPendingCategory] = useState(null);
 
   const [selectedAgendaDate, setSelectedAgendaDate] = useState('');
   const [expandedAgendaId, setExpandedAgendaId] = useState(null);
 
   const [venueFeeds, setVenueFeeds] = useState([]);
+  const [loadingVenues, setLoadingVenues] = useState(true);
 
   const academicoRef = useRef(null);
   const congressosRef = useRef(null);
@@ -110,6 +138,22 @@ export default function Home() {
   const cursosRef = useRef(null);
   const religiosoRef = useRef(null);
   const baresRef = useRef(null);
+
+  const scrollToSection = useCallback((el) => {
+    if (!el || typeof window === 'undefined') return;
+    const header = document.querySelector('.vibz-header-full');
+    const headerHeight = header ? header.getBoundingClientRect().height : 76;
+    const targetTop = el.getBoundingClientRect().top + window.scrollY - headerHeight - 16;
+
+    window.scrollTo({
+      top: Math.max(0, targetTop),
+      behavior: 'smooth'
+    });
+  }, []);
+
+  const handlePendingCategory = useCallback((catName) => {
+    if (catName) setPendingCategory(catName);
+  }, []);
 
   useEffect(() => {
     const d = new Date();
@@ -131,6 +175,8 @@ export default function Home() {
         }
       } catch (error) {
         console.error('Erro ao carregar feeds dos bares:', error);
+      } finally {
+        setLoadingVenues(false);
       }
     };
     fetchVenueFeeds();
@@ -141,9 +187,29 @@ export default function Home() {
 
     const parseSafely = (dateStr) => {
       if (!dateStr) return null;
-      const d = new Date(dateStr);
+      const raw = String(dateStr).trim();
+
+      const dateOnlyMatch = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (dateOnlyMatch) {
+        return new Date(
+          Number(dateOnlyMatch[1]),
+          Number(dateOnlyMatch[2]) - 1,
+          Number(dateOnlyMatch[3])
+        );
+      }
+
+      const utcMidnightMatch = raw.match(/^(\d{4})-(\d{2})-(\d{2})T00:00:00(?:\.0+)?Z$/);
+      if (utcMidnightMatch) {
+        return new Date(
+          Number(utcMidnightMatch[1]),
+          Number(utcMidnightMatch[2]) - 1,
+          Number(utcMidnightMatch[3])
+        );
+      }
+
+      const d = new Date(raw);
       if (isNaN(d.getTime())) return null;
-      return new Date(d.getTime() + d.getTimezoneOffset() * 60000);
+      return d;
     };
 
     if (event.date) dates.push(parseSafely(event.date));
@@ -217,8 +283,20 @@ export default function Home() {
       }
       if (filter === 'Grátis') {
         const hasFreeTicket =
-          event.tickets && event.tickets.some((t) => parseFloat(t.price) === 0);
-        return event.price === 0 || event.isFree === true || hasFreeTicket;
+          Array.isArray(event.tickets) &&
+          event.tickets.some(
+            (t) =>
+              t.price === null ||
+              t.price === undefined ||
+              t.price === '' ||
+              Number(t.price) === 0
+          );
+        const hasExplicitFreePrice =
+          event.price !== null &&
+          event.price !== undefined &&
+          event.price !== '' &&
+          Number(event.price) === 0;
+        return event.isFree === true || hasExplicitFreePrice || hasFreeTicket;
       }
       return true;
     });
@@ -261,34 +339,62 @@ export default function Home() {
     fetchCategory('Bares e Entretenimento', 'bares');
   }, []);
 
-  // Faz rolagem automática caso o usuário venha do Header com ?category=...
+  // Ouve cliques em categorias vindos do Header quando já está na Home
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
-    const targetCategory = params.get('category');
-    if (!targetCategory) return;
+    const onScrollEvent = (e) => {
+      if (e?.detail) {
+        setPendingCategory(e.detail);
+      }
+    };
+    window.addEventListener('vibz:scrollToCategory', onScrollEvent);
+    return () => window.removeEventListener('vibz:scrollToCategory', onScrollEvent);
+  }, []);
+
+  // Faz rolagem automática (vindo do Header por URL ou evento interno)
+  useEffect(() => {
+    if (!pendingCategory) return;
+
+    const key = CATEGORY_KEY_MAP[pendingCategory];
+    if (!key) {
+      setPendingCategory(null);
+      return;
+    }
+
+    if (loadingCategories[key] || (key === 'bares' && loadingVenues)) {
+      return;
+    }
 
     const refMap = {
-      'Festas e Shows': festasRef,
-      'Teatro e Cultura': teatroRef,
-      'Acadêmico': academicoRef,
-      'Congressos e Convenções': congressosRef,
-      'Religioso': religiosoRef,
-      'Esportes': esportesRef,
-      'Gastronomia': gastronomiaRef,
-      'Cursos e Workshops': cursosRef,
-      'Cursos': cursosRef,
-      'Bares e Entretenimento': baresRef
+      festas: festasRef,
+      teatro: teatroRef,
+      academico: academicoRef,
+      congressos: congressosRef,
+      religioso: religiosoRef,
+      esportes: esportesRef,
+      gastronomia: gastronomiaRef,
+      cursos: cursosRef,
+      bares: baresRef
     };
 
-    const matchedRef = refMap[targetCategory];
-    if (matchedRef?.current) {
-      const timer = setTimeout(() => {
-        matchedRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 450);
-      return () => clearTimeout(timer);
-    }
-  }, [loadingCategories]);
+    const timer = setTimeout(() => {
+      const targetEl = refMap[key]?.current;
+      if (targetEl) {
+        scrollToSection(targetEl);
+      } else {
+        toast(`Nenhum evento ativo em "${pendingCategory}" no momento.`);
+      }
+
+      if (typeof window !== 'undefined' && window.location.search.includes('category=')) {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('category');
+        window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+      }
+
+      setPendingCategory(null);
+    }, 80);
+
+    return () => clearTimeout(timer);
+  }, [pendingCategory, loadingCategories, loadingVenues, scrollToSection]);
 
   useEffect(() => {
     const checkLoginStatus = async () => {
@@ -385,8 +491,10 @@ export default function Home() {
     }
 
     setFavoritedEventIds((prev) => {
-      if (isFavoriting) return [...prev, eventId];
-      return prev.filter((id) => id !== eventId);
+      if (isFavoriting) {
+        return prev.some((id) => String(id) === String(eventId)) ? prev : [...prev, eventId];
+      }
+      return prev.filter((id) => String(id) !== String(eventId));
     });
 
     try {
@@ -408,8 +516,8 @@ export default function Home() {
 
       if (!response.ok) {
         setFavoritedEventIds((prev) => {
-          if (isFavoriting) return prev.filter((id) => id !== eventId);
-          return [...prev, eventId];
+          if (isFavoriting) return prev.filter((id) => String(id) !== String(eventId));
+          return prev.some((id) => String(id) === String(eventId)) ? prev : [...prev, eventId];
         });
         toast.error('Erro ao atualizar favoritos.');
       } else {
@@ -420,15 +528,29 @@ export default function Home() {
       }
     } catch (error) {
       setFavoritedEventIds((prev) => {
-        if (isFavoriting) return prev.filter((id) => id !== eventId);
-        return [...prev, eventId];
+        if (isFavoriting) return prev.filter((id) => String(id) !== String(eventId));
+        return prev.some((id) => String(id) === String(eventId)) ? prev : [...prev, eventId];
       });
       toast.error('Erro de conexão.');
     }
   };
 
+  // Permite alternar entre filtros e também desmarcar o filtro ativo voltando para "Todos"
   const handleFilterChange = (categoryKey, filterType) => {
-    setActiveFilters((prev) => ({ ...prev, [categoryKey]: filterType }));
+    setActiveFilters((prev) => ({
+      ...prev,
+      [categoryKey]:
+        filterType !== 'Todos' && prev[categoryKey] === filterType ? 'Todos' : filterType
+    }));
+  };
+
+  const handleCategoryBarClick = (cat) => {
+    const targetEl = cat?.ref?.current;
+    if (targetEl) {
+      scrollToSection(targetEl);
+    } else {
+      router.push(`/eventos?category=${encodeURIComponent(cat.apiCategory || cat.name)}`);
+    }
   };
 
   const categoriesConfig = [
@@ -797,7 +919,9 @@ export default function Home() {
                 isUserLoggedIn={isUserLoggedIn}
                 currentUserId={currentUserId}
                 onToggleFavorite={handleToggleFavorite}
-                isFavorited={favoritedEventIds.includes(event._id || event.id)}
+                isFavorited={favoritedEventIds.some(
+                  (id) => String(id) === String(event._id || event.id)
+                )}
               />
             ))
           ) : (
@@ -821,6 +945,10 @@ export default function Home() {
 
   return (
     <div className="home-container">
+      <Suspense fallback={null}>
+        <CategoryParamWatcher onCategory={handlePendingCategory} />
+      </Suspense>
+
       <Toaster position="top-center" reverseOrder={false} />
       <Header />
 
@@ -841,9 +969,7 @@ export default function Home() {
                   key={cat.key}
                   type="button"
                   className="category-item"
-                  onClick={() =>
-                    cat.ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                  }
+                  onClick={() => handleCategoryBarClick(cat)}
                   aria-label={`Rolar para a seção de ${cat.name}`}
                 >
                   <div className="category-icon" aria-hidden="true">

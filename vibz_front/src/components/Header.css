@@ -10,10 +10,10 @@
   position: sticky;
   top: 0;
   width: 100%;
-  z-index: 1000;
-  background: rgba(255, 255, 255, 0.96);
-  backdrop-filter: blur(12px);
+  z-index: 1600;
+  background: #ffffff;
   border-bottom: 1px solid var(--vibz-border-light, #f3f4f6);
+  padding-top: env(safe-area-inset-top, 0px);
   transition: box-shadow 0.2s ease;
 }
 
@@ -379,12 +379,6 @@
   align-items: center;
 }
 
-.vibz-notif-wrapper {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-
 .vibz-icon-btn {
   position: relative;
   width: 40px;
@@ -403,73 +397,6 @@
 .vibz-icon-btn:hover {
   background: #f3f4f6;
   color: var(--vibz-primary, #6d00ff);
-}
-
-.vibz-notif-badge {
-  position: absolute;
-  top: 5px;
-  right: 5px;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: 99px;
-  background: #ef4444;
-  color: #ffffff;
-  font-size: 0.65rem;
-  font-weight: 800;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 2px solid #ffffff;
-}
-
-.vibz-notif-popover {
-  position: absolute;
-  top: calc(100% + 12px);
-  right: 0;
-  width: 300px;
-  background: #ffffff;
-  border: 1px solid var(--vibz-border, #e5e7eb);
-  border-radius: 16px;
-  box-shadow: 0 16px 36px rgba(17, 24, 39, 0.12);
-  overflow: hidden;
-  z-index: 2000;
-  animation: popFadeIn 0.18s ease-out;
-}
-
-.notif-header {
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--vibz-border-light, #f3f4f6);
-  font-size: 0.9rem;
-  color: var(--vibz-text-main, #111827);
-}
-
-.notif-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 14px 16px;
-}
-
-.notif-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--vibz-primary, #6d00ff);
-  margin-top: 6px;
-  flex-shrink: 0;
-}
-
-.notif-item p {
-  margin: 0 0 4px;
-  font-size: 0.83rem;
-  line-height: 1.4;
-  color: var(--vibz-text-secondary, #4b5563);
-}
-
-.notif-item small {
-  font-size: 0.72rem;
-  color: var(--vibz-text-muted, #9ca3af);
 }
 
 /* Botão Divulgar Evento (isolado dos estilos da Home) */
@@ -912,11 +839,6 @@
 
   .mobile-only {
     display: flex;
-  }
-
-  .vibz-notif-popover {
-    right: -46px;
-    width: 280px;
   }
 
   /* Barra fixa inferior igual ao app */

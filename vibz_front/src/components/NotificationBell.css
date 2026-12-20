@@ -46,18 +46,24 @@
   pointer-events: none;
 }
 
-/* Popover Dropdown */
+/* Popover Dropdown (Desktop: abre para a esquerda a partir do sino) */
 .vibz-notif-popover {
   position: absolute;
   top: calc(100% + 10px);
   right: 0;
+  left: auto;
   width: 360px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 100px);
+  display: flex;
+  flex-direction: column;
   background: #ffffff;
   border: 1px solid var(--vibz-border, #e5e7eb);
   border-radius: 20px;
   box-shadow: 0 20px 44px rgba(17, 24, 39, 0.12);
   z-index: 2500;
   overflow: hidden;
+  transform-origin: top right;
   animation: notifDropIn 0.16s ease-out;
 }
 
@@ -79,6 +85,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  flex-shrink: 0;
 }
 
 .notif-header-title {
@@ -123,8 +130,11 @@
 }
 
 .notif-popover-body {
+  flex: 1;
+  min-height: 0;
   max-height: 380px;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
 }
@@ -268,13 +278,21 @@
   color: var(--vibz-text-secondary, #4b5563);
 }
 
-/* Responsividade Mobile */
-@media (max-width: 600px) {
+/* Responsividade Mobile (alinhado ao breakpoint 768px do Header) */
+@media (max-width: 768px) {
   .vibz-notif-popover {
     position: fixed;
-    top: calc(var(--header-height, 68px) + 6px);
+    top: calc(64px + env(safe-area-inset-top, 0px) + 6px);
     left: 12px;
     right: 12px;
     width: auto;
+    max-width: none;
+    max-height: calc(
+      100dvh - 156px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)
+    );
+  }
+
+  .notif-popover-body {
+    max-height: none;
   }
 }

@@ -20,7 +20,9 @@ import {
   FaShareAlt,
   FaArrowLeft,
   FaChevronDown,
-  FaChevronRight
+  FaChevronRight,
+  FaHeart,
+  FaRegHeart
 } from 'react-icons/fa';
 import Header from '@/components/Header';
 import Footer from '@/components/Footer';
@@ -76,6 +78,11 @@ export default function EventoClient() {
   const [ownedTickets, setOwnedTickets] = useState([]);
   const [selectedDayTab, setSelectedDayTab] = useState(0);
 
+  // Estados de usuário e favorito
+  const [currentUserId, setCurrentUserId] = useState(null);
+  const [isFavorited, setIsFavorited] = useState(false);
+  const [isFavoriteLoading, setIsFavoriteLoading] = useState(false);
+
   // Estado da descrição minimizada/expandida
   const [isDescExpanded, setIsDescExpanded] = useState(false);
 
@@ -86,6 +93,7 @@ export default function EventoClient() {
 
   useEffect(() => {
     if (!idOrSlug) return;
+    let isMounted = true;
 
     fetch(`${API_BASE_URL}/events/${encodeURIComponent(idOrSlug)}`)
       .then((res) => {
@@ -93,6 +101,8 @@ export default function EventoClient() {
         return res.json();
       })
       .then((data) => {
+        if (!isMounted) return;
+
         setEvento(data);
         const realEventId = data.id || data._id;
 
@@ -110,42 +120,82 @@ export default function EventoClient() {
 
         setLoading(false);
 
-        const hasSessionHint =
-          typeof window !== 'undefined' &&
-          (localStorage.getItem('userId') || localStorage.getItem('userName'));
-
-        if (hasSessionHint && realEventId) {
-          fetch(`${API_BASE_URL}/tickets/my-tickets`, {
-            credentials: 'include'
-          })
-            .then((res) => {
-              if (res.status === 401) {
+        // Verifica sessão real via cookie para carregar ingressos e status de favorito
+        fetch(`${API_BASE_URL}/auth/me`, {
+          method: 'GET',
+          credentials: 'include'
+        })
+          .then((res) => {
+            if (!res.ok) {
+              if (res.status === 401 && typeof window !== 'undefined') {
                 localStorage.removeItem('userId');
-                return [];
               }
-              return res.json();
+              return null;
+            }
+            return res.json();
+          })
+          .then((authData) => {
+            if (!isMounted) return;
+            const userId = authData?.user?.id || authData?.user?._id || null;
+            setCurrentUserId(userId);
+
+            if (!userId || !realEventId) {
+              setIsFavorited(false);
+              return;
+            }
+
+            // Busca favoritos do usuário
+            fetch(`${API_BASE_URL}/users/${userId}/favorites`, {
+              credentials: 'include'
             })
-            .then((ticketData) => {
-              if (Array.isArray(ticketData)) {
+              .then((res) => (res.ok ? res.json() : []))
+              .then((favList) => {
+                if (!isMounted || !Array.isArray(favList)) return;
+                const found = favList.some(
+                  (item) => String(item.id || item._id) === String(realEventId)
+                );
+                setIsFavorited(found);
+              })
+              .catch((err) => console.error('Erro ao buscar favoritos:', err));
+
+            // Busca histórico de ingressos do usuário neste evento
+            fetch(`${API_BASE_URL}/tickets/my-tickets`, {
+              credentials: 'include'
+            })
+              .then((res) => {
+                if (res.status === 401) {
+                  localStorage.removeItem('userId');
+                  return [];
+                }
+                return res.ok ? res.json() : [];
+              })
+              .then((ticketData) => {
+                if (!isMounted || !Array.isArray(ticketData)) return;
                 const userTks = ticketData.filter(
                   (t) =>
-                    (t.event?.id === realEventId ||
-                      t.event?._id === realEventId ||
-                      t.eventId === realEventId) &&
+                    (String(t.event?.id || t.event?._id) === String(realEventId) ||
+                      String(t.eventId) === String(realEventId)) &&
                     t.status !== 'cancelled'
                 );
                 setOwnedTickets(userTks);
-              }
-            })
-            .catch((err) =>
-              console.error('Erro ao buscar histórico de ingressos:', err)
-            );
-        }
+              })
+              .catch((err) =>
+                console.error('Erro ao buscar histórico de ingressos:', err)
+              );
+          })
+          .catch(() => {
+            if (isMounted) setCurrentUserId(null);
+          });
       })
       .catch(() => {
+        if (!isMounted) return;
         toast.error('Erro ao carregar evento.');
         setLoading(false);
       });
+
+    return () => {
+      isMounted = false;
+    };
   }, [idOrSlug]);
 
   if (loading) return <EventDetailsSkeleton />;
@@ -169,6 +219,73 @@ export default function EventoClient() {
   }
 
   const displayDate = new Date(evento.date || evento.createdAt);
+  const hasInternalTickets =
+    Array.isArray(evento.tickets) && evento.tickets.length > 0;
+
+  // ==============================================================
+  // FAVORITAR / DESFAVORITAR EVENTO
+  // ==============================================================
+  const handleToggleFavorite = async () => {
+    if (isFavoriteLoading) return;
+
+    const eventId = evento.id || evento._id;
+    if (!currentUserId) {
+      toast.error('Faça login para favoritar.');
+      router.push('/login');
+      return;
+    }
+
+    const nextFavorited = !isFavorited;
+    setIsFavorited(nextFavorited);
+    setIsFavoriteLoading(true);
+
+    try {
+      let response = await fetch(`${API_BASE_URL}/users/toggle-favorite`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ eventId })
+      });
+
+      if (response.status === 404) {
+        response = await fetch(`${API_BASE_URL}/events/${eventId}/favorite`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({
+            userId: currentUserId,
+            isFavoriting: nextFavorited
+          })
+        });
+      }
+
+      if (response.status === 401) {
+        setIsFavorited(!nextFavorited);
+        setCurrentUserId(null);
+        localStorage.removeItem('userId');
+        toast.error('Sua sessão expirou. Faça login para favoritar.');
+        router.push('/login');
+        return;
+      }
+
+      if (!response.ok) {
+        setIsFavorited(!nextFavorited);
+        toast.error('Erro ao atualizar favoritos.');
+        return;
+      }
+
+      const data = await response.json();
+      toast.success(
+        data.message ||
+          (nextFavorited ? 'Adicionado aos favoritos!' : 'Removido dos favoritos.')
+      );
+    } catch (error) {
+      setIsFavorited(!nextFavorited);
+      toast.error('Erro de conexão.');
+    } finally {
+      setIsFavoriteLoading(false);
+    }
+  };
 
   // ==============================================================
   // LEITURA DOS ORGANIZADORES
@@ -275,7 +392,11 @@ export default function EventoClient() {
   const handleQuantityChange = (ticketData, delta) => {
     const isAuthenticated =
       typeof window !== 'undefined' &&
-      Boolean(localStorage.getItem('userId') || localStorage.getItem('userName'));
+      Boolean(
+        currentUserId ||
+          localStorage.getItem('userId') ||
+          localStorage.getItem('userName')
+      );
 
     if (!isAuthenticated && delta > 0) {
       toast.error('Faça login para selecionar ingressos.');
@@ -431,7 +552,11 @@ export default function EventoClient() {
   const handleContinueClick = () => {
     const isAuthenticated =
       typeof window !== 'undefined' &&
-      Boolean(localStorage.getItem('userId') || localStorage.getItem('userName'));
+      Boolean(
+        currentUserId ||
+          localStorage.getItem('userId') ||
+          localStorage.getItem('userName')
+      );
 
     if (!isAuthenticated) {
       toast.error('Você precisa estar logado para garantir seu ingresso.');
@@ -552,9 +677,6 @@ export default function EventoClient() {
   const googleMapsLink = `https://www.google.com/maps/search/?api=1&query=${addressQuery}`;
 
   const renderTicketsCard = () => {
-    const hasInternalTickets =
-      Array.isArray(evento.tickets) && evento.tickets.length > 0;
-
     if (!hasInternalTickets) {
       return (
         <div
@@ -774,7 +896,9 @@ export default function EventoClient() {
   };
 
   return (
-    <div className="vibz-details-page">
+    <div
+      className={`vibz-details-page ${hasInternalTickets ? 'has-mobile-ticket-bar' : ''}`}
+    >
       <Toaster position="top-center" />
       <Header />
 
@@ -786,15 +910,37 @@ export default function EventoClient() {
             <span>Voltar</span>
           </Link>
 
-          <button
-            type="button"
-            className="vibz-minimal-share"
-            onClick={handleShare}
-            aria-label="Compartilhar evento"
-          >
-            <FaShareAlt size={13} aria-hidden="true" />
-            <span>Compartilhar</span>
-          </button>
+          <div className="vibz-top-actions">
+            <button
+              type="button"
+              className={`vibz-minimal-favorite ${isFavorited ? 'favorited' : ''}`}
+              onClick={handleToggleFavorite}
+              disabled={isFavoriteLoading}
+              aria-pressed={isFavorited}
+              aria-label={
+                isFavorited
+                  ? 'Remover evento dos favoritos'
+                  : 'Adicionar evento aos favoritos'
+              }
+            >
+              {isFavorited ? (
+                <FaHeart size={13} aria-hidden="true" />
+              ) : (
+                <FaRegHeart size={13} aria-hidden="true" />
+              )}
+              <span>{isFavorited ? 'Favoritado' : 'Favoritar'}</span>
+            </button>
+
+            <button
+              type="button"
+              className="vibz-minimal-share"
+              onClick={handleShare}
+              aria-label="Compartilhar evento"
+            >
+              <FaShareAlt size={13} aria-hidden="true" />
+              <span>Compartilhar</span>
+            </button>
+          </div>
         </div>
 
         {/* GRADE ASSIMÉTRICA NO DESKTOP / ORDEM REORGANIZADA NO MOBILE */}
@@ -1043,7 +1189,7 @@ export default function EventoClient() {
       </main>
 
       {/* BARRA RÁPIDA MOBILE PARA IR AOS INGRESSOS */}
-      {Array.isArray(evento.tickets) && evento.tickets.length > 0 && (
+      {hasInternalTickets && (
         <div className="vibz-mobile-ticket-bar">
           <div className="mobile-bar-info">
             <span>

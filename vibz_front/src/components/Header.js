@@ -262,6 +262,12 @@ export default function Header() {
         setShowCategoriesMenu(false);
         setIsMobileDrawerOpen(false);
         setSearchTerm('');
+
+        if (pathname === '/') {
+            window.dispatchEvent(new CustomEvent('vibz:scrollToCategory', { detail: catName }));
+            return;
+        }
+
         router.push(`/?category=${encodeURIComponent(catName)}`);
     };
 
