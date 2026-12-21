@@ -12,37 +12,46 @@ const getApiBaseUrl = () => {
     return process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
 };
 
-// --- COMPONENTE SKELETON (Corrigido para 3 colunas) ---
+const normalizeStatus = (status) => {
+    const value = String(status || '').trim().toLowerCase();
+    if (value === 'used') return 'used';
+    if (value === 'cancelled' || value === 'canceled') return 'cancelled';
+    return 'valid';
+};
+
+const getStatusLabel = (status) => {
+    if (status === 'valid') return 'VÁLIDO PARA USO';
+    if (status === 'cancelled') return 'CANCELADO';
+    return 'JÁ UTILIZADO';
+};
+
 const TicketsSkeleton = () => (
     <div className="wallet-page">
         <Header />
         <main className="wallet-content">
             <div className="wallet-header">
-                <div className="skeleton-text skeleton-pulse" style={{width: '60%', height: '40px', margin: '0 auto 10px'}}></div>
-                <div className="skeleton-text skeleton-pulse" style={{width: '40%', height: '20px', margin: '0 auto'}}></div>
+                <div className="skeleton-text skeleton-pulse" style={{ width: '60%', height: '40px', margin: '0 auto 10px' }} />
+                <div className="skeleton-text skeleton-pulse" style={{ width: '40%', height: '20px', margin: '0 auto' }} />
             </div>
 
-            <div className="wallet-tabs" style={{background: 'transparent', boxShadow: 'none'}}>
-                <div className="skeleton-box skeleton-pulse" style={{width: '280px', height: '45px', borderRadius: '12px', margin: '0 auto'}}></div>
+            <div className="wallet-tabs" style={{ background: 'transparent', boxShadow: 'none' }}>
+                <div className="skeleton-box skeleton-pulse" style={{ width: '280px', height: '45px', borderRadius: '12px', margin: '0 auto' }} />
             </div>
 
             <div className="tickets-grid">
                 {[1, 2, 3].map((i) => (
                     <div key={i} className="ticket-card skeleton-card">
-                        {/* Imagem */}
-                        <div className="ticket-left" style={{width: '100%', maxWidth: '130px'}}>
-                            <div className="skeleton-box skeleton-pulse" style={{width: '100%', height: '130px', borderRadius: '16px'}}></div>
+                        <div className="ticket-left" style={{ width: '100%', maxWidth: '130px' }}>
+                            <div className="skeleton-box skeleton-pulse" style={{ width: '100%', height: '130px', borderRadius: '16px' }} />
                         </div>
-                        {/* Texto */}
-                        <div className="ticket-center" style={{flex: 1}}>
-                            <div className="skeleton-text skeleton-pulse" style={{width: '80%', height: '22px', marginBottom: '8px'}}></div>
-                            <div className="skeleton-text skeleton-pulse" style={{width: '30%', height: '18px', marginBottom: '12px', borderRadius: '6px'}}></div>
-                            <div className="skeleton-text skeleton-pulse" style={{width: '60%', height: '14px', marginBottom: '6px'}}></div>
-                            <div className="skeleton-text skeleton-pulse" style={{width: '50%', height: '14px'}}></div>
+                        <div className="ticket-center" style={{ flex: 1 }}>
+                            <div className="skeleton-text skeleton-pulse" style={{ width: '80%', height: '22px', marginBottom: '8px' }} />
+                            <div className="skeleton-text skeleton-pulse" style={{ width: '30%', height: '18px', marginBottom: '12px', borderRadius: '6px' }} />
+                            <div className="skeleton-text skeleton-pulse" style={{ width: '60%', height: '14px', marginBottom: '6px' }} />
+                            <div className="skeleton-text skeleton-pulse" style={{ width: '50%', height: '14px' }} />
                         </div>
-                        {/* Botão */}
                         <div className="ticket-right">
-                             <div className="skeleton-box skeleton-pulse" style={{width: '50px', height: '50px', borderRadius: '14px'}}></div>
+                            <div className="skeleton-box skeleton-pulse" style={{ width: '50px', height: '50px', borderRadius: '14px' }} />
                         </div>
                     </div>
                 ))}
@@ -55,33 +64,36 @@ const TicketsSkeleton = () => (
 export default function MeusIngressos() {
     const router = useRouter();
     const API_BASE_URL = getApiBaseUrl();
-    
+
     const [loading, setLoading] = useState(true);
     const [tickets, setTickets] = useState([]);
-    const [activeTab, setActiveTab] = useState('valid'); 
-    const [selectedTicket, setSelectedTicket] = useState(null); 
+    const [activeTab, setActiveTab] = useState('valid');
+    const [selectedTicket, setSelectedTicket] = useState(null);
 
     useEffect(() => {
         const fetchTickets = async () => {
             try {
                 const response = await fetch(`${API_BASE_URL}/tickets/my-tickets`, {
-                    credentials: 'include' // <-- Requisita a API enviando o cookie HttpOnly
+                    credentials: 'include'
                 });
 
                 if (response.ok) {
                     const data = await response.json();
-                    setTickets(data);
+                    const normalized = Array.isArray(data)
+                        ? data.map((t) => ({ ...t, status: normalizeStatus(t.status) }))
+                        : [];
+                    setTickets(normalized);
                 } else {
                     if (response.status === 401) {
-                        toast.error("Sua sessão expirou. Faça login novamente.");
+                        toast.error('Sua sessão expirou. Faça login novamente.');
                         router.push('/login');
                     } else {
-                        toast.error("Erro ao carregar ingressos.");
+                        toast.error('Erro ao carregar ingressos.');
                     }
                 }
             } catch (error) {
                 console.error(error);
-                toast.error("Erro de conexão.");
+                toast.error('Erro de conexão.');
             } finally {
                 setLoading(false);
             }
@@ -90,11 +102,11 @@ export default function MeusIngressos() {
     }, [router, API_BASE_URL]);
 
     const handleDownloadPDF = async (ticketId, eventTitle) => {
-        const toastId = toast.loading("Baixando PDF...");
-        
+        const toastId = toast.loading('Baixando PDF...');
+
         try {
             const res = await fetch(`${API_BASE_URL}/tickets/${ticketId}/download`, {
-                credentials: 'include' // <-- Proteção no download
+                credentials: 'include'
             });
 
             if (res.ok) {
@@ -102,17 +114,19 @@ export default function MeusIngressos() {
                 const url = window.URL.createObjectURL(blob);
                 const a = document.createElement('a');
                 a.href = url;
-                a.download = `Ingresso_${eventTitle}.pdf`;
+                const safeTitle = String(eventTitle || 'evento').replace(/\s+/g, '_');
+                a.download = `Ingresso_${safeTitle}.pdf`;
                 document.body.appendChild(a);
                 a.click();
+                a.remove();
                 window.URL.revokeObjectURL(url);
-                toast.success("Download concluído!", { id: toastId });
+                toast.success('Download concluído!', { id: toastId });
             } else {
                 if (res.status === 401) router.push('/login');
-                toast.error("Erro ao baixar.", { id: toastId });
+                toast.error('Erro ao baixar.', { id: toastId });
             }
-        } catch (e) {
-            toast.error("Erro de conexão.", { id: toastId });
+        } catch {
+            toast.error('Erro de conexão.', { id: toastId });
         }
     };
 
@@ -130,20 +144,19 @@ export default function MeusIngressos() {
             const [year, month, day] = cleanDate.split('-');
             const date = new Date(year, month - 1, day);
             return date.toLocaleDateString('pt-BR', { day: '2-digit', month: 'long' });
-        } catch (e) {
+        } catch {
             return 'Erro na data';
         }
     };
 
-    const validTickets = tickets.filter(t => t.status === 'valid');
-    const historyTickets = tickets.filter(t => t.status !== 'valid'); 
+    const validTickets = tickets.filter((t) => t.status === 'valid');
+    const historyTickets = tickets.filter((t) => t.status !== 'valid');
 
     const currentList = activeTab === 'valid' ? validTickets : historyTickets;
 
     const openTicket = (ticket) => setSelectedTicket(ticket);
     const closeTicket = () => setSelectedTicket(null);
 
-    // USANDO SKELETON AQUI
     if (loading) return <TicketsSkeleton />;
 
     return (
@@ -158,14 +171,14 @@ export default function MeusIngressos() {
                 </div>
 
                 <div className="wallet-tabs">
-                    <button 
-                        className={`tab-btn ${activeTab === 'valid' ? 'active' : ''}`} 
+                    <button
+                        className={`tab-btn ${activeTab === 'valid' ? 'active' : ''}`}
                         onClick={() => setActiveTab('valid')}
                     >
                         <FaTicketAlt /> Próximos
                     </button>
-                    <button 
-                        className={`tab-btn ${activeTab === 'history' ? 'active' : ''}`} 
+                    <button
+                        className={`tab-btn ${activeTab === 'history' ? 'active' : ''}`}
                         onClick={() => setActiveTab('history')}
                     >
                         <FaHistory /> Histórico
@@ -187,28 +200,28 @@ export default function MeusIngressos() {
                             return (
                                 <div key={ticket.id || ticket._id} className="ticket-card" onClick={() => openTicket(ticket)}>
                                     <div className="ticket-left">
-                                        <img 
-                                            src={ticket.event?.imageUrl || '/img/default-event.jpg'} 
-                                            alt={ticket.event?.title} 
+                                        <img
+                                            src={ticket.event?.imageUrl || '/img/default-event.jpg'}
+                                            alt={ticket.event?.title}
                                             className="ticket-thumb"
                                         />
                                     </div>
-                                    
+
                                     <div className="ticket-center">
-                                        <h3>{formatText(ticket.event?.title || "Evento Desconhecido")}</h3>
-                                        <span className="ticket-type">{formatText(ticket.ticketType?.name || "Ingresso")}</span>
-                                        
+                                        <h3>{formatText(ticket.event?.title || 'Evento Desconhecido')}</h3>
+                                        <span className="ticket-type">{formatText(ticket.ticketType?.name || 'Ingresso')}</span>
+
                                         <div className="ticket-meta">
                                             <span className="meta-item">
                                                 <FaCalendarDay /> {formatDate(dateToShow)}
                                             </span>
                                             <span className="separator">•</span>
                                             <span className="meta-item">
-                                                <FaMapMarkerAlt /> {ticket.event?.city || "Local não informado"}
+                                                <FaMapMarkerAlt /> {ticket.event?.city || 'Local não informado'}
                                             </span>
                                         </div>
                                     </div>
-                                    
+
                                     <div className="ticket-right">
                                         <button className="btn-qrTicket">
                                             <FaQrcode />
@@ -223,18 +236,18 @@ export default function MeusIngressos() {
 
             {selectedTicket && (
                 <div className="modal-overlay" onClick={closeTicket}>
-                    <div className="ticket-modal" onClick={e => e.stopPropagation()}>
+                    <div className="ticket-modal" onClick={(e) => e.stopPropagation()}>
                         <button className="close-modal" onClick={closeTicket}><FaTimes /></button>
-                        <div className="modal-event-image" style={{backgroundImage: `url(${selectedTicket.event?.imageUrl || '/img/default-event.jpg'})`}}>
-                            <div className="modal-overlay-gradient"></div>
+                        <div className="modal-event-image" style={{ backgroundImage: `url(${selectedTicket.event?.imageUrl || '/img/default-event.jpg'})` }}>
+                            <div className="modal-overlay-gradient" />
                             <h2>{formatText(selectedTicket.event?.title)}</h2>
                         </div>
                         <div className="modal-body">
                             <div className="qr-container">
                                 {selectedTicket.qrCodeImage ? (
-                                    <img 
-                                        src={selectedTicket.qrCodeImage} 
-                                        alt="QR Code Oficial" 
+                                    <img
+                                        src={selectedTicket.qrCodeImage}
+                                        alt="QR Code Oficial"
                                         className="qr-image"
                                     />
                                 ) : (
@@ -242,11 +255,11 @@ export default function MeusIngressos() {
                                 )}
                                 <p className="qr-code-text">Apresente este código na entrada</p>
                             </div>
-                            
+
                             <div className="ticket-info-block">
                                 <div className="info-row">
                                     <span>Titular</span>
-                                    <strong>{selectedTicket.user?.name || "Você"}</strong>
+                                    <strong>{selectedTicket.user?.name || 'Você'}</strong>
                                 </div>
                                 <div className="info-row">
                                     <span>Categoria</span>
@@ -256,7 +269,7 @@ export default function MeusIngressos() {
                                     <span>Data</span>
                                     <strong>{formatDate(selectedTicket.ticketType?.activityDate || selectedTicket.event?.date)}</strong>
                                 </div>
-                                
+
                                 {selectedTicket.ticketType?.startTime && (
                                     <div className="info-row">
                                         <span>Horário</span>
@@ -266,13 +279,13 @@ export default function MeusIngressos() {
 
                                 <div className="status-row">
                                     <span className={`status-pill ${selectedTicket.status}`}>
-                                        {selectedTicket.status === 'valid' ? 'VÁLIDO PARA USO' : 'JÁ UTILIZADO'}
+                                        {getStatusLabel(selectedTicket.status)}
                                     </span>
                                 </div>
-                                
-                                <button 
-                                    className="btn-download-pdf" 
-                                    onClick={() => handleDownloadPDF(selectedTicket.id, selectedTicket.event?.title)}
+
+                                <button
+                                    className="btn-download-pdf"
+                                    onClick={() => handleDownloadPDF(selectedTicket.id || selectedTicket._id, selectedTicket.event?.title)}
                                 >
                                     <FaDownload /> Baixar PDF
                                 </button>

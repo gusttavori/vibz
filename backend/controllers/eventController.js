@@ -1,26 +1,100 @@
 const { PrismaClient } = require('@prisma/client');
 const prisma = new PrismaClient();
+const jwt = require('jsonwebtoken');
 const cloudinary = require('../config/cloudinary');
 const { z } = require('zod');
 const { createNotification } = require('../utils/notify');
 
-const {
-    sendEventStatusEmail,
-    sendEventReceivedEmail,
-    sendAdminNotificationEmail
-} = require('../services/emailService');
+const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+
+// ==========================================
+// HELPERS DE SEGURANÇA E PARSE
+// ==========================================
+
+const getFirstZodError = (error) =>
+    error?.issues?.[0]?.message || error?.errors?.[0]?.message || 'Dados inválidos.';
+
+const safeJsonParse = (value, fallback) => {
+    if (value === null || value === undefined) return fallback;
+    if (typeof value !== 'string') return value;
+    try {
+        return JSON.parse(value);
+    } catch {
+        return fallback;
+    }
+};
+
+const safeDecodeURIComponent = (value) => {
+    if (typeof value !== 'string') return '';
+    try {
+        return decodeURIComponent(value);
+    } catch {
+        return value;
+    }
+};
+
+const isValidHttpUrl = (url) => {
+    if (!url || typeof url !== 'string') return false;
+    try {
+        const parsed = new URL(url.trim());
+        return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    } catch {
+        return false;
+    }
+};
+
+const parseEndOfDay = (rawDate) => {
+    if (!rawDate) return null;
+    if (typeof rawDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawDate.trim())) {
+        const [year, month, day] = rawDate.trim().split('-').map(Number);
+        return new Date(year, month - 1, day, 23, 59, 59, 999);
+    }
+    const parsed = new Date(rawDate);
+    if (isNaN(parsed.getTime())) return null;
+    parsed.setHours(23, 59, 59, 999);
+    return parsed;
+};
+
+// Permite identificar organizador/admin em rota pública (ex.: preview de evento pendente) sem exigir login
+const getOptionalUser = async (req) => {
+    try {
+        const authHeader = req.header('Authorization');
+        let token =
+            req.cookies?.vibz_token ||
+            (authHeader && /^Bearer\s+/i.test(authHeader)
+                ? authHeader.replace(/^Bearer\s+/i, '')
+                : req.header('x-auth-token'));
+
+        if (typeof token !== 'string' || !token.trim()) return null;
+        token = token.replace(/"/g, '').trim();
+
+        const secret = process.env.JWT_SECRET;
+        if (!secret && process.env.NODE_ENV === 'production') return null;
+
+        const decoded = jwt.verify(token, secret || 'secret_temporario_vibz');
+        const userId = decoded.id || decoded.user?.id;
+        if (!userId) return null;
+
+        return await prisma.user.findUnique({
+            where: { id: userId },
+            select: { id: true, isAdmin: true }
+        });
+    } catch {
+        return null;
+    }
+};
 
 // ==========================================
 // 🛡️ ESQUEMA DE VALIDAÇÃO ZOD PARA EVENTOS
 // ==========================================
 const eventSchema = z.object({
-    title: z.string().min(3, "O título do evento precisa ter no mínimo 3 caracteres."),
-    description: z.string().min(10, "A descrição do evento precisa ter no mínimo 10 caracteres."),
-    category: z.string().min(2, "A categoria do evento é obrigatória.")
+    title: z.string().trim().min(3, 'O título do evento precisa ter no mínimo 3 caracteres.').max(200),
+    description: z.string().trim().min(10, 'A descrição do evento precisa ter no mínimo 10 caracteres.').max(10000),
+    category: z.string().trim().min(2, 'A categoria do evento é obrigatória.').max(100)
 });
 
 // ==========================================
-// 🔗 GERADOR DE SLUG AMIGÁVEL (NOME NA URL)
+// 🔗 GERADOR DE SLUG AMIGÁVEL
 // ==========================================
 const createEventSlug = (title) => {
     if (!title) return '';
@@ -41,40 +115,25 @@ const createEventSlug = (title) => {
 const isEventPubliclyVisible = (event) => {
     if (!event) return false;
     if (event.status !== 'approved') return false;
-    if (event.isHidden === true || event.hidden === true || event.isVisible === false) return false;
 
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
 
-    let parsedSessions = [];
-    if (event.sessions) {
-        try {
-            parsedSessions = typeof event.sessions === 'string'
-                ? JSON.parse(event.sessions)
-                : event.sessions;
-        } catch (e) {}
-    }
+    const parsedSessions = safeJsonParse(event.sessions, []);
 
-    // Se houver sessões, verifica se pelo menos uma ainda não encerrou
     if (Array.isArray(parsedSessions) && parsedSessions.length > 0) {
-        const hasUpcomingSession = parsedSessions.some((s) => {
-            const rawDate = s.endDate || s.date;
+        return parsedSessions.some((s) => {
+            const rawDate = s?.endDate || s?.date;
             if (!rawDate) return true;
-            const sessionEnd = new Date(rawDate);
-            if (isNaN(sessionEnd.getTime())) return true;
-            sessionEnd.setHours(23, 59, 59, 999);
+            const sessionEnd = parseEndOfDay(rawDate);
+            if (!sessionEnd) return true;
             return sessionEnd >= startOfToday;
         });
-        return hasUpcomingSession;
     }
 
-    // Fallback pela data principal do evento
     if (event.eventDate) {
-        const evDate = new Date(event.eventDate);
-        if (!isNaN(evDate.getTime())) {
-            evDate.setHours(23, 59, 59, 999);
-            return evDate >= startOfToday;
-        }
+        const eventEnd = parseEndOfDay(event.eventDate);
+        if (eventEnd) return eventEnd >= startOfToday;
     }
 
     return true;
@@ -95,8 +154,7 @@ const validateFormSchemaLGPD = (schema) => {
     ];
 
     for (const field of schema) {
-        const label = (field.label || field.question || field.name || '').toLowerCase();
-
+        const label = String(field?.label || field?.question || field?.name || '').toLowerCase();
         for (const pattern of forbiddenPatterns) {
             if (pattern.test(label)) {
                 throw new Error(`Alerta LGPD: O campo "${field.label || field.name}" contém solicitações restritas pelas Políticas da Vibz.`);
@@ -105,76 +163,122 @@ const validateFormSchemaLGPD = (schema) => {
     }
 };
 
-// --- HELPER: Junta os ingressos ao evento na hora de buscar do Banco ---
+// --- HELPER: Junta os ingressos ao evento ---
 const attachTicketsToEvents = async (events) => {
     if (!events || events.length === 0) return events;
-    const eventIds = events.map(e => e.id);
+    const eventIds = events.map((e) => e.id);
     const allTickets = await prisma.ticketType.findMany({ where: { eventId: { in: eventIds } } });
-    return events.map(e => ({
+    return events.map((e) => ({
         ...e,
-        ticketTypes: allTickets.filter(t => t.eventId === e.id)
+        ticketTypes: allTickets.filter((t) => t.eventId === e.id)
     }));
 };
 
-// --- MAPPER PARA O FRONTEND ---
-const mapEventToFrontend = (event) => {
-    const safeDate = event.eventDate ? new Date(event.eventDate).toISOString() : new Date(event.createdAt).toISOString();
+// --- HELPER: Normaliza ticket enviado no body ---
+const normalizeTicketInput = (t) => {
+    const rawPrice = t.price !== undefined && t.price !== null && t.price !== '' ? Number(t.price) : 0;
+    const rawQty = t.quantity !== undefined && t.quantity !== null && t.quantity !== '' ? Number(t.quantity) : 0;
+    const rawMax = t.maxPerUser !== undefined && t.maxPerUser !== null && t.maxPerUser !== '' ? Number(t.maxPerUser) : 4;
 
-    let parsedSessions = [];
-    if (event.sessions) {
-        parsedSessions = typeof event.sessions === 'string' ? JSON.parse(event.sessions) : event.sessions;
-    } else {
-        parsedSessions = [{ date: safeDate, endDate: safeDate }];
+    if (!Number.isFinite(rawPrice) || rawPrice < 0) {
+        throw new Error(`Preço inválido no ingresso "${t.name || ''}".`);
     }
+    if (!Number.isInteger(rawQty) || rawQty < 0) {
+        throw new Error(`Quantidade inválida no ingresso "${t.name || ''}".`);
+    }
+
+    const parsedActivityDate =
+        t.activityDate && t.activityDate !== '' ? new Date(t.activityDate) : null;
+    if (parsedActivityDate && isNaN(parsedActivityDate.getTime())) {
+        throw new Error(`Data de atividade inválida no ingresso "${t.name || ''}".`);
+    }
+
+    return {
+        name: String(t.name || 'Ingresso').trim(),
+        category: t.category || 'Inteira',
+        isHalfPrice: Boolean(t.isHalfPrice),
+        maxPerUser: Number.isInteger(rawMax) && rawMax >= 1 ? rawMax : 4,
+        batchName: t.batch || t.batchName || 'Lote Único',
+        // schema.prisma armazena TicketType.price como Int em centavos (se o front enviar reais, trocar para Math.round(rawPrice * 100))
+        price: Math.round(rawPrice),
+        quantity: rawQty,
+        activityDate: parsedActivityDate,
+        startTime: t.startTime || null,
+        endTime: t.endTime || null
+    };
+};
+
+// --- MAPPER PARA O FRONTEND ---
+const mapEventToFrontend = (event, { includePrivate = false } = {}) => {
+    const safeDate = event.eventDate
+        ? new Date(event.eventDate).toISOString()
+        : new Date(event.createdAt).toISOString();
+
+    const parsedSessions = event.sessions
+        ? safeJsonParse(event.sessions, [{ date: safeDate, endDate: safeDate }])
+        : [{ date: safeDate, endDate: safeDate }];
 
     let parsedTickets = [];
     if (event.ticketTypes) {
-        parsedTickets = typeof event.ticketTypes === 'string' ? JSON.parse(event.ticketTypes) : event.ticketTypes;
+        parsedTickets = safeJsonParse(event.ticketTypes, []);
     } else if (event.tickets) {
-        parsedTickets = typeof event.tickets === 'string' ? JSON.parse(event.tickets) : event.tickets;
+        parsedTickets = safeJsonParse(event.tickets, []);
     }
 
-    parsedTickets = parsedTickets.map(t => ({
-        ...t,
-        hasSchedule: !!(t.activityDate || t.startTime)
-    }));
+    if (Array.isArray(parsedTickets)) {
+        parsedTickets = parsedTickets.map((t) => ({
+            ...t,
+            hasSchedule: !!(t.activityDate || t.startTime)
+        }));
+    } else {
+        parsedTickets = [];
+    }
 
     let organizerData = [];
-
     if (event.organizerInfo) {
-        try {
-            const info = typeof event.organizerInfo === 'string' ? JSON.parse(event.organizerInfo) : event.organizerInfo;
-            if (Array.isArray(info)) {
-                organizerData = info;
-            } else if (info && info.name) {
-                organizerData = [info];
-            }
-        } catch (e) {
-            console.error("Erro parse organizerInfo:", e);
+        const info = safeJsonParse(event.organizerInfo, null);
+        if (Array.isArray(info)) {
+            organizerData = info;
+        } else if (info && info.name) {
+            organizerData = [info];
         }
     }
 
-    const firstOrganizerName = (organizerData.length > 0 && organizerData[0].name) ? organizerData[0].name : "Organização do Evento";
-    const firstOrganizerInsta = (organizerData.length > 0 && organizerData[0].instagram) ? organizerData[0].instagram : "";
+    const firstOrganizerName =
+        organizerData.length > 0 && organizerData[0].name
+            ? organizerData[0].name
+            : 'Organização do Evento';
+    const firstOrganizerInsta =
+        organizerData.length > 0 && organizerData[0].instagram
+            ? organizerData[0].instagram
+            : '';
 
-    return {
+    const base = {
         ...event,
         _id: event.id,
-        slug: event.slug || createEventSlug(event.title) || event.id,
+        slug: createEventSlug(event.title) || event.id,
         classificacaoEtaria: event.ageRating || 'Livre',
         address: { street: event.location || '', city: event.city || '', number: 'S/N', state: 'BA' },
         sessions: parsedSessions,
         date: safeDate,
         tickets: parsedTickets,
-        formSchema: event.formSchema ? (typeof event.formSchema === 'string' ? JSON.parse(event.formSchema) : event.formSchema) : [],
+        formSchema: safeJsonParse(event.formSchema, []),
         organizerInfo: event.organizerInfo,
         organizer: { name: firstOrganizerName, instagram: firstOrganizerInsta },
         organizerName: firstOrganizerName,
         organizerInstagram: firstOrganizerInsta,
-        isInformational: event.isInformational !== undefined ? event.isInformational : true,
-        highlightStatus: event.highlightStatus,
-        highlightPaymentLink: event.highlightPaymentLink
+        isInformational: event.isInformational !== undefined ? event.isInformational : true
     };
+
+    // 🛡️ Não vaza link de pagamento de destaque nem status interno em rotas públicas
+    if (!includePrivate) {
+        delete base.highlightPaymentLink;
+        delete base.highlightFee;
+        delete base.highlightStatus;
+        delete base.isFeaturedRequested;
+    }
+
+    return base;
 };
 
 // --- CRIAÇÃO DE EVENTOS ---
@@ -193,10 +297,19 @@ const createEvent = async (req, res) => {
 
         const validation = eventSchema.safeParse({ title, description, category });
         if (!validation.success) {
-            return res.status(400).json({ message: validation.error.errors[0].message });
+            return res.status(400).json({ message: getFirstZodError(validation.error) });
         }
 
-        let parsedFormSchema = formSchema ? JSON.parse(formSchema) : [];
+        if (externalUrl && !isValidHttpUrl(externalUrl)) {
+            return res.status(400).json({ message: 'Link externo inválido. Use http:// ou https://.' });
+        }
+
+        const isFormSchemaProvided = formSchema !== undefined && formSchema !== null && formSchema !== '';
+        const parsedFormSchema = isFormSchemaProvided ? safeJsonParse(formSchema, null) : [];
+        if (!Array.isArray(parsedFormSchema)) {
+            return res.status(400).json({ message: 'formSchema inválido.' });
+        }
+
         try {
             validateFormSchemaLGPD(parsedFormSchema);
         } catch (lgpdError) {
@@ -205,91 +318,114 @@ const createEvent = async (req, res) => {
 
         const userId = req.user.id;
         let finalOrganizerData = [];
-
         if (organizerInfo) {
-            try {
-                let parsedOrganizerInfo = JSON.parse(organizerInfo);
-                if (typeof parsedOrganizerInfo === 'string') {
-                    parsedOrganizerInfo = JSON.parse(parsedOrganizerInfo);
-                }
-                finalOrganizerData = Array.isArray(parsedOrganizerInfo) ? parsedOrganizerInfo : [parsedOrganizerInfo];
-            } catch (e) {
-                console.error(e);
+            let parsedOrganizerInfo = safeJsonParse(organizerInfo, null);
+            if (typeof parsedOrganizerInfo === 'string') {
+                parsedOrganizerInfo = safeJsonParse(parsedOrganizerInfo, null);
+            }
+            if (parsedOrganizerInfo) {
+                finalOrganizerData = Array.isArray(parsedOrganizerInfo)
+                    ? parsedOrganizerInfo
+                    : [parsedOrganizerInfo];
             }
         }
 
-        const isFeaturedBool = (isFeaturedRequested === 'true' || isFeaturedRequested === true);
-        const isInfoBool = (isInformational === 'true' || isInformational === true);
+        const isFeaturedBool = isFeaturedRequested === 'true' || isFeaturedRequested === true;
+        const isInfoBool = isInformational === 'true' || isInformational === true;
 
-        let parsedAddress = address ? JSON.parse(address) : {};
-        let parsedSessions = sessions ? JSON.parse(sessions) : [];
-        let parsedTickets = tickets ? JSON.parse(tickets) : [];
+        const parsedAddress = safeJsonParse(address, {});
+        const parsedSessions = safeJsonParse(sessions, []);
+
+        const isTicketsProvided = tickets !== undefined && tickets !== null && tickets !== '';
+        const parsedTickets = isTicketsProvided ? safeJsonParse(tickets, null) : [];
+        if (!isInfoBool && isTicketsProvided && !Array.isArray(parsedTickets)) {
+            return res.status(400).json({ message: 'Formato inválido para ingressos.' });
+        }
+
+        let normalizedTickets = [];
+        if (!isInfoBool && Array.isArray(parsedTickets) && parsedTickets.length > 0) {
+            try {
+                normalizedTickets = parsedTickets.map(normalizeTicketInput);
+            } catch (ticketErr) {
+                return res.status(400).json({ message: ticketErr.message });
+            }
+        }
 
         let imageUrl = '';
         if (req.file) {
-            const b64 = Buffer.from(req.file.buffer).toString("base64");
-            const dataURI = "data:" + req.file.mimetype + ";base64," + b64;
+            if (!ALLOWED_IMAGE_TYPES.includes(req.file.mimetype)) {
+                return res.status(400).json({ message: 'Formato de imagem inválido (use JPG, PNG ou WebP).' });
+            }
+            const dataURI = `data:${req.file.mimetype};base64,${req.file.buffer.toString('base64')}`;
             const cloudinaryResponse = await cloudinary.uploader.upload(dataURI, { folder: 'vibz_events' });
             imageUrl = cloudinaryResponse.secure_url;
         } else if (req.body.imageUrl) {
-            imageUrl = req.body.imageUrl;
+            if (!isValidHttpUrl(req.body.imageUrl)) {
+                return res.status(400).json({ message: 'URL de imagem inválida.' });
+            }
+            imageUrl = req.body.imageUrl.trim();
         } else {
-            return res.status(400).json({ message: "A imagem do evento é obrigatória." });
+            return res.status(400).json({ message: 'A imagem do evento é obrigatória.' });
         }
 
-        let mainEventDate = date ? new Date(date) : (parsedSessions.length > 0 ? new Date(parsedSessions[0].date) : new Date());
+        const firstSessionDate =
+            Array.isArray(parsedSessions) && parsedSessions.length > 0 ? parsedSessions[0]?.date : null;
+        const rawMainDate = date || firstSessionDate;
+        const mainEventDate = rawMainDate ? new Date(rawMainDate) : new Date();
 
-        const event = await prisma.event.create({
-            data: {
-                title: validation.data.title,
-                description: validation.data.description,
-                imageUrl,
-                city,
-                location: location || parsedAddress.street,
-                category: validation.data.category,
-                ageRating,
-                status: 'pending',
-                organizerId: userId,
-                isFeaturedRequested: isFeaturedBool,
-                isFeatured: isFeaturedBool,
-                externalUrl: externalUrl || null,
-                eventDate: mainEventDate,
-                sessions: parsedSessions,
-                organizerInfo: finalOrganizerData,
-                formSchema: parsedFormSchema,
-                isInformational: isInfoBool
-            }
-        });
+        if (isNaN(mainEventDate.getTime())) {
+            return res.status(400).json({ message: 'Data do evento inválida.' });
+        }
 
-        if (!isInfoBool && parsedTickets.length > 0) {
-            for (const t of parsedTickets) {
-                await prisma.ticketType.create({
-                    data: {
-                        eventId: event.id,
-                        name: t.name,
-                        category: t.category || 'Inteira',
-                        isHalfPrice: Boolean(t.isHalfPrice),
-                        maxPerUser: t.maxPerUser ? parseInt(t.maxPerUser) : 4,
-                        batchName: t.batch || t.batchName || 'Lote Único',
-                        price: t.price ? parseFloat(t.price) : 0,
-                        quantity: t.quantity ? parseInt(t.quantity) : 0,
-                        activityDate: (t.activityDate && t.activityDate !== "") ? new Date(t.activityDate) : null,
-                        startTime: t.startTime || null,
-                        endTime: t.endTime || null
-                    }
+        const safeCity = typeof city === 'string' ? city.trim() : '';
+        const safeLocation =
+            typeof location === 'string' && location.trim()
+                ? location.trim()
+                : (typeof parsedAddress?.street === 'string' ? parsedAddress.street.trim() : '');
+
+        const event = await prisma.$transaction(async (tx) => {
+            const created = await tx.event.create({
+                data: {
+                    title: validation.data.title,
+                    description: validation.data.description,
+                    imageUrl,
+                    city: safeCity,
+                    location: safeLocation,
+                    category: validation.data.category,
+                    ageRating: ageRating || null,
+                    status: 'pending',
+                    organizerId: userId,
+                    // 🛡️ Destaque só vira true após aprovação do admin + pagamento no webhook
+                    isFeaturedRequested: isFeaturedBool,
+                    isFeatured: false,
+                    highlightStatus: isFeaturedBool ? 'pending' : 'none',
+                    externalUrl: typeof externalUrl === 'string' && externalUrl.trim() ? externalUrl.trim() : null,
+                    eventDate: mainEventDate,
+                    sessions: Array.isArray(parsedSessions) ? parsedSessions : [],
+                    organizerInfo: finalOrganizerData,
+                    formSchema: parsedFormSchema,
+                    isInformational: isInfoBool
+                }
+            });
+
+            if (normalizedTickets.length > 0) {
+                await tx.ticketType.createMany({
+                    data: normalizedTickets.map((t) => ({ ...t, eventId: created.id }))
                 });
             }
-        }
+
+            return created;
+        });
 
         const eventWithTickets = await attachTicketsToEvents([event]);
 
         await createNotification({
-            userId: userId,
+            userId,
             title: 'Evento enviado para análise',
             message: `Recebemos "${event.title}". Nossa equipe fará a revisão em breve.`,
             type: 'event',
             link: '/dashboard/meus-eventos'
-        });
+        }).catch(() => {});
 
         const admins = await prisma.user.findMany({ where: { isAdmin: true }, select: { id: true } });
         for (const admin of admins) {
@@ -297,17 +433,22 @@ const createEvent = async (req, res) => {
                 await createNotification({
                     userId: admin.id,
                     title: isFeaturedBool ? 'Novo evento + pedido de destaque' : 'Novo evento para aprovação',
-                    message: `"${event.title}" (${city}) aguarda moderação.`,
+                    message: `"${event.title}" (${safeCity || 'Cidade não informada'}) aguarda moderação.`,
                     type: 'event',
                     link: '/admin'
-                });
+                }).catch(() => {});
             }
         }
 
-        res.status(201).json({ message: 'Evento publicado com sucesso.', event: mapEventToFrontend(eventWithTickets[0]) });
+        return res.status(201).json({
+            message: 'Evento publicado com sucesso.',
+            event: mapEventToFrontend(eventWithTickets[0], { includePrivate: true })
+        });
     } catch (error) {
-        console.error("Erro no createEvent:", error);
-        if (!res.headersSent) res.status(500).json({ message: 'Erro interno ao criar evento.' });
+        console.error('Erro no createEvent:', error);
+        if (!res.headersSent) {
+            return res.status(500).json({ message: 'Erro interno ao criar evento.' });
+        }
     }
 };
 
@@ -319,7 +460,9 @@ const updateEvent = async (req, res) => {
         const existingEvent = await prisma.event.findUnique({ where: { id } });
 
         if (!existingEvent) return res.status(404).json({ message: 'Evento não encontrado.' });
-        if (existingEvent.organizerId !== userId && !req.user.isAdmin) return res.status(403).json({ message: 'Sem permissão.' });
+        if (existingEvent.organizerId !== userId && !req.user.isAdmin) {
+            return res.status(403).json({ message: 'Sem permissão.' });
+        }
 
         const {
             title, description, category, ageRating, location, city,
@@ -329,91 +472,136 @@ const updateEvent = async (req, res) => {
 
         const validation = eventSchema.safeParse({ title, description, category });
         if (!validation.success) {
-            return res.status(400).json({ message: validation.error.errors[0].message });
+            return res.status(400).json({ message: getFirstZodError(validation.error) });
         }
 
-        const parsedFormSchema = typeof formSchema === 'string' ? JSON.parse(formSchema) : (formSchema || []);
-        try {
-            validateFormSchemaLGPD(parsedFormSchema);
-        } catch (lgpdError) {
-            return res.status(400).json({ message: lgpdError.message });
+        if (externalUrl && !isValidHttpUrl(externalUrl)) {
+            return res.status(400).json({ message: 'Link externo inválido. Use http:// ou https://.' });
+        }
+
+        // Só valida/sobrescreve formSchema se vier na requisição
+        const isFormSchemaProvided = formSchema !== undefined && formSchema !== null && formSchema !== '';
+        const parsedFormSchema = isFormSchemaProvided
+            ? safeJsonParse(formSchema, null)
+            : safeJsonParse(existingEvent.formSchema, []);
+
+        if (isFormSchemaProvided && !Array.isArray(parsedFormSchema)) {
+            return res.status(400).json({ message: 'formSchema inválido.' });
+        }
+
+        if (isFormSchemaProvided) {
+            try {
+                validateFormSchemaLGPD(parsedFormSchema);
+            } catch (lgpdError) {
+                return res.status(400).json({ message: lgpdError.message });
+            }
         }
 
         let imageUrl = existingEvent.imageUrl;
         if (req.file) {
-            const b64 = Buffer.from(req.file.buffer).toString("base64");
-            const dataURI = "data:" + req.file.mimetype + ";base64," + b64;
+            if (!ALLOWED_IMAGE_TYPES.includes(req.file.mimetype)) {
+                return res.status(400).json({ message: 'Formato de imagem inválido (use JPG, PNG ou WebP).' });
+            }
+            const dataURI = `data:${req.file.mimetype};base64,${req.file.buffer.toString('base64')}`;
             const cloudinaryResponse = await cloudinary.uploader.upload(dataURI, { folder: 'vibz_events' });
             imageUrl = cloudinaryResponse.secure_url;
         }
 
-        const parsedSessions = typeof sessions === 'string' ? JSON.parse(sessions) : sessions;
+        const parsedSessions = safeJsonParse(sessions, existingEvent.sessions);
         let mainEventDate = existingEvent.eventDate;
-        if (parsedSessions && parsedSessions.length > 0) mainEventDate = new Date(parsedSessions[0].date);
+        if (Array.isArray(parsedSessions) && parsedSessions.length > 0 && parsedSessions[0]?.date) {
+            const candidateDate = new Date(parsedSessions[0].date);
+            if (!isNaN(candidateDate.getTime())) mainEventDate = candidateDate;
+        }
 
         let parsedOrgInfo = existingEvent.organizerInfo;
         if (organizerInfo) {
-            try {
-                let tempInfo = typeof organizerInfo === 'string' ? JSON.parse(organizerInfo) : organizerInfo;
-                if (typeof tempInfo === 'string') tempInfo = JSON.parse(tempInfo);
-                parsedOrgInfo = Array.isArray(tempInfo) ? tempInfo : [tempInfo];
-            } catch (e) {}
+            let tempInfo = safeJsonParse(organizerInfo, null);
+            if (typeof tempInfo === 'string') tempInfo = safeJsonParse(tempInfo, null);
+            if (tempInfo) parsedOrgInfo = Array.isArray(tempInfo) ? tempInfo : [tempInfo];
         }
 
         const isInfoBool = isInformational !== undefined
             ? (isInformational === 'true' || isInformational === true)
             : existingEvent.isInformational;
 
-        const updatedEvent = await prisma.event.update({
-            where: { id },
-            data: {
-                title: validation.data.title,
-                description: validation.data.description,
-                category: validation.data.category,
-                ageRating, imageUrl, location, city,
-                eventDate: mainEventDate, sessions: parsedSessions,
-                organizerInfo: parsedOrgInfo,
-                externalUrl: externalUrl || existingEvent.externalUrl,
-                formSchema: parsedFormSchema,
-                isInformational: isInfoBool
-            }
-        });
+        // Só sincroniza lotes se o campo tickets for explicitamente enviado na requisição
+        const isTicketsProvided = tickets !== undefined && tickets !== null && tickets !== '';
+        const parsedTickets = isTicketsProvided ? safeJsonParse(tickets, null) : null;
+        if (!isInfoBool && isTicketsProvided && !Array.isArray(parsedTickets)) {
+            return res.status(400).json({ message: 'Formato inválido para ingressos.' });
+        }
 
-        if (!isInfoBool) {
-            let parsedTickets = tickets ? JSON.parse(tickets) : [];
-            const incomingIds = parsedTickets.map(t => t.id).filter(Boolean);
-
-            await prisma.ticketType.deleteMany({
-                where: { eventId: id, id: { notIn: incomingIds } }
-            });
-
-            for (const t of parsedTickets) {
-                const ticketData = {
-                    name: t.name,
-                    category: t.category || 'Inteira',
-                    isHalfPrice: Boolean(t.isHalfPrice),
-                    maxPerUser: t.maxPerUser ? parseInt(t.maxPerUser) : 4,
-                    batchName: t.batch || t.batchName || 'Lote Único',
-                    price: t.price ? parseFloat(t.price) : 0,
-                    quantity: t.quantity ? parseInt(t.quantity) : 0,
-                    activityDate: (t.activityDate && t.activityDate !== "") ? new Date(t.activityDate) : null,
-                    startTime: t.startTime || null,
-                    endTime: t.endTime || null
-                };
-
-                if (t.id) {
-                    await prisma.ticketType.update({ where: { id: t.id }, data: ticketData });
-                } else {
-                    await prisma.ticketType.create({ data: { ...ticketData, eventId: id } });
-                }
+        let normalizedTickets = [];
+        if (!isInfoBool && isTicketsProvided) {
+            try {
+                normalizedTickets = parsedTickets.map((t) => ({
+                    id: typeof t.id === 'string' && t.id.trim() ? t.id.trim() : null,
+                    data: normalizeTicketInput(t)
+                }));
+            } catch (ticketErr) {
+                return res.status(400).json({ message: ticketErr.message });
             }
         }
 
+        const nextExternalUrl =
+            externalUrl === undefined
+                ? existingEvent.externalUrl
+                : (typeof externalUrl === 'string' && externalUrl.trim() ? externalUrl.trim() : null);
+
+        const updatedEvent = await prisma.$transaction(async (tx) => {
+            const savedEvent = await tx.event.update({
+                where: { id },
+                data: {
+                    title: validation.data.title,
+                    description: validation.data.description,
+                    category: validation.data.category,
+                    ageRating: ageRating !== undefined ? (ageRating || null) : existingEvent.ageRating,
+                    imageUrl,
+                    location: typeof location === 'string' ? location.trim() : existingEvent.location,
+                    city: typeof city === 'string' ? city.trim() : existingEvent.city,
+                    eventDate: mainEventDate,
+                    sessions: parsedSessions,
+                    organizerInfo: parsedOrgInfo,
+                    externalUrl: nextExternalUrl,
+                    formSchema: parsedFormSchema,
+                    isInformational: isInfoBool
+                }
+            });
+
+            if (!isInfoBool && isTicketsProvided) {
+                const incomingIds = normalizedTickets.map((t) => t.id).filter(Boolean);
+
+                // 🛡️ Só apaga lotes sem vendas; lotes com vendas são ocultados para preservar histórico
+                await tx.ticketType.deleteMany({
+                    where: { eventId: id, sold: 0, id: { notIn: incomingIds } }
+                });
+                await tx.ticketType.updateMany({
+                    where: { eventId: id, sold: { gt: 0 }, id: { notIn: incomingIds } },
+                    data: { status: 'hidden' }
+                });
+
+                for (const item of normalizedTickets) {
+                    if (item.id) {
+                        // 🛡️ Fecha IDOR: garante que só altera lotes pertencentes a este evento
+                        await tx.ticketType.updateMany({
+                            where: { id: item.id, eventId: id },
+                            data: item.data
+                        });
+                    } else {
+                        await tx.ticketType.create({ data: { ...item.data, eventId: id } });
+                    }
+                }
+            }
+
+            return savedEvent;
+        });
+
         const eventWithTickets = await attachTicketsToEvents([updatedEvent]);
-        res.json(mapEventToFrontend(eventWithTickets[0]));
+        return res.json(mapEventToFrontend(eventWithTickets[0], { includePrivate: true }));
     } catch (error) {
-        console.error("Erro updateEvent:", error);
-        res.status(500).json({ message: 'Erro ao atualizar evento.' });
+        console.error('Erro updateEvent:', error);
+        return res.status(500).json({ message: 'Erro ao atualizar evento.' });
     }
 };
 
@@ -425,11 +613,14 @@ const getMyEvents = async (req, res) => {
             orderBy: { createdAt: 'desc' }
         });
         const withTickets = await attachTicketsToEvents(events);
-        const formattedEvents = withTickets.map(mapEventToFrontend);
-        res.json({ myEvents: formattedEvents, metrics: { activeEvents: events.filter(e => e.status === 'approved').length } });
+        const formattedEvents = withTickets.map((e) => mapEventToFrontend(e, { includePrivate: true }));
+        return res.json({
+            myEvents: formattedEvents,
+            metrics: { activeEvents: events.filter((e) => e.status === 'approved').length }
+        });
     } catch (error) {
-        console.error("Erro getMyEvents:", error);
-        res.status(500).json({ message: 'Erro ao buscar eventos do painel.' });
+        console.error('Erro getMyEvents:', error);
+        return res.status(500).json({ message: 'Erro ao buscar eventos do painel.' });
     }
 };
 
@@ -443,27 +634,27 @@ const getEvents = async (req, res) => {
 
         const visibleEvents = events.filter(isEventPubliclyVisible);
         const withTickets = await attachTicketsToEvents(visibleEvents);
-        res.status(200).json(withTickets.map(mapEventToFrontend));
+        return res.status(200).json(withTickets.map((e) => mapEventToFrontend(e)));
     } catch (error) {
-        res.status(500).json({ message: 'Erro ao buscar eventos públicos.' });
+        console.error('Erro getEvents:', error);
+        return res.status(500).json({ message: 'Erro ao buscar eventos públicos.' });
     }
 };
 
 const getEventById = async (req, res) => {
     try {
-        const param = decodeURIComponent(req.params.id || '').trim();
+        const param = safeDecodeURIComponent(req.params.id || '').trim();
+        if (!param) return res.status(404).json({ message: 'Evento não encontrado' });
+
         let event = null;
 
-        // 1. Tenta localizar pelo ID exato
         try {
             event = await prisma.event.findUnique({
                 where: { id: param },
                 include: { organizer: { select: { name: true, id: true } } }
             });
-        } catch (e) {}
+        } catch {}
 
-        // 2. Fallback: localiza pelo slug gerado a partir do título do evento,
-        // priorizando edições ativas/futuras caso haja dois eventos com o mesmo nome
         if (!event) {
             const normalizedParam = createEventSlug(param);
             const candidates = await prisma.event.findMany({
@@ -472,19 +663,27 @@ const getEventById = async (req, res) => {
                 orderBy: { createdAt: 'desc' }
             });
 
-            const matching = candidates.filter(
-                (ev) => createEventSlug(ev.title) === normalizedParam
-            );
-
+            const matching = candidates.filter((ev) => createEventSlug(ev.title) === normalizedParam);
             event = matching.find(isEventPubliclyVisible) || matching[0] || null;
         }
 
         if (!event) return res.status(404).json({ message: 'Evento não encontrado' });
 
+        const optionalUser = await getOptionalUser(req);
+        const canViewPrivate = Boolean(
+            optionalUser && (optionalUser.isAdmin || optionalUser.id === event.organizerId)
+        );
+
+        // 🛡️ Eventos não aprovados (pendentes/rejeitados) só são visíveis para o organizador ou admin
+        if (event.status !== 'approved' && !canViewPrivate) {
+            return res.status(404).json({ message: 'Evento não encontrado' });
+        }
+
         const withTickets = await attachTicketsToEvents([event]);
-        res.json(mapEventToFrontend(withTickets[0]));
+        return res.json(mapEventToFrontend(withTickets[0], { includePrivate: canViewPrivate }));
     } catch (err) {
-        res.status(500).json({ message: 'Erro no servidor' });
+        console.error('Erro getEventById:', err);
+        return res.status(500).json({ message: 'Erro no servidor' });
     }
 };
 
@@ -496,16 +695,18 @@ const getFeaturedEvents = async (req, res) => {
         });
         const visibleEvents = events.filter(isEventPubliclyVisible);
         const withTickets = await attachTicketsToEvents(visibleEvents);
-        res.json(withTickets.map(mapEventToFrontend));
+        return res.json(withTickets.map((e) => mapEventToFrontend(e)));
     } catch (e) {
-        res.status(500).json({ message: "Erro" });
+        console.error('Erro getFeaturedEvents:', e);
+        return res.status(500).json({ message: 'Erro ao buscar destaques.' });
     }
 };
 
 const getEventsByCategory = async (req, res) => {
     try {
-        let { categoryName } = req.params;
-        const decoded = decodeURIComponent(categoryName);
+        const decoded = safeDecodeURIComponent(req.params.categoryName || '').trim();
+        if (!decoded) return res.json([]);
+
         const events = await prisma.event.findMany({
             where: {
                 category: { contains: decoded, mode: 'insensitive' },
@@ -515,9 +716,10 @@ const getEventsByCategory = async (req, res) => {
         });
         const visibleEvents = events.filter(isEventPubliclyVisible);
         const withTickets = await attachTicketsToEvents(visibleEvents);
-        res.json(withTickets.map(mapEventToFrontend));
+        return res.json(withTickets.map((e) => mapEventToFrontend(e)));
     } catch (error) {
-        res.status(500).json({ message: 'Erro ao buscar por categoria' });
+        console.error('Erro getEventsByCategory:', error);
+        return res.status(500).json({ message: 'Erro ao buscar por categoria' });
     }
 };
 
@@ -526,36 +728,48 @@ const searchEvents = async (req, res) => {
     if (!query && !city) return res.json([]);
 
     try {
-        const decodedQuery = query ? decodeURIComponent(query) : "";
+        const decodedQuery = query ? safeDecodeURIComponent(String(query)).trim().slice(0, 120) : '';
+        const cleanCity = city ? safeDecodeURIComponent(String(city)).trim().slice(0, 120) : '';
+
+        if (!decodedQuery && !cleanCity) return res.json([]);
+
         const events = await prisma.event.findMany({
             where: {
                 status: 'approved',
-                city: city ? { equals: city, mode: 'insensitive' } : undefined,
-                OR: decodedQuery ? [
-                    { title: { contains: decodedQuery, mode: 'insensitive' } },
-                    { category: { contains: decodedQuery, mode: 'insensitive' } },
-                    { location: { contains: decodedQuery, mode: 'insensitive' } }
-                ] : undefined
+                city: cleanCity ? { equals: cleanCity, mode: 'insensitive' } : undefined,
+                OR: decodedQuery
+                    ? [
+                        { title: { contains: decodedQuery, mode: 'insensitive' } },
+                        { category: { contains: decodedQuery, mode: 'insensitive' } },
+                        { location: { contains: decodedQuery, mode: 'insensitive' } }
+                    ]
+                    : undefined
             },
             orderBy: { eventDate: 'asc' }
         });
         const visibleEvents = events.filter(isEventPubliclyVisible);
         const withTickets = await attachTicketsToEvents(visibleEvents);
-        res.json(withTickets.map(mapEventToFrontend));
+        return res.json(withTickets.map((e) => mapEventToFrontend(e)));
     } catch (err) {
-        res.status(500).json([]);
+        console.error('Erro searchEvents:', err);
+        return res.status(500).json([]);
     }
 };
 
 const getEventCities = async (req, res) => {
-    const events = await prisma.event.findMany({
-        where: { status: 'approved' },
-        select: { city: true, status: true, eventDate: true, sessions: true }
-    });
-    const activeCities = [...new Set(
-        events.filter(isEventPubliclyVisible).map(e => e.city).filter(Boolean)
-    )];
-    res.json(activeCities);
+    try {
+        const events = await prisma.event.findMany({
+            where: { status: 'approved' },
+            select: { city: true, status: true, eventDate: true, sessions: true }
+        });
+        const activeCities = [
+            ...new Set(events.filter(isEventPubliclyVisible).map((e) => e.city).filter(Boolean))
+        ];
+        return res.json(activeCities);
+    } catch (err) {
+        console.error('Erro getEventCities:', err);
+        return res.status(500).json([]);
+    }
 };
 
 const approveEvent = async (req, res) => {
@@ -570,11 +784,13 @@ const approveEvent = async (req, res) => {
             message: `Seu evento "${event.title}" já está publicado na agenda da Vibz.`,
             type: 'event',
             link: `/evento/${slug}`
-        });
+        }).catch(() => {});
 
-        res.json({ success: true, message: "Evento aprovado!" });
+        return res.json({ success: true, message: 'Evento aprovado!' });
     } catch (error) {
-        res.status(500).json({ message: "Erro interno." });
+        if (error.code === 'P2025') return res.status(404).json({ message: 'Evento não encontrado.' });
+        console.error('Erro approveEvent:', error);
+        return res.status(500).json({ message: 'Erro interno.' });
     }
 };
 
@@ -589,11 +805,13 @@ const rejectEvent = async (req, res) => {
             message: `O evento "${event.title}" foi recusado ou ocultado pela moderação.`,
             type: 'event',
             link: '/dashboard/meus-eventos'
-        });
+        }).catch(() => {});
 
-        res.json({ success: true, message: "Evento ocultado." });
+        return res.json({ success: true, message: 'Evento ocultado.' });
     } catch (error) {
-        res.status(500).json({ message: "Erro ao ocultar evento." });
+        if (error.code === 'P2025') return res.status(404).json({ message: 'Evento não encontrado.' });
+        console.error('Erro rejectEvent:', error);
+        return res.status(500).json({ message: 'Erro ao ocultar evento.' });
     }
 };
 
@@ -602,27 +820,51 @@ const getEventParticipants = async (req, res) => {
         const eventId = req.params.id;
 
         const event = await prisma.event.findUnique({ where: { id: eventId } });
-        if (!event) return res.status(404).json({ message: 'Evento não encontrado' });
+        if (!event) return res.status(404).json({ message: 'Evento não encontrado.' });
+
+        // 🛡️ Fecha IDOR grave: só organizador do evento ou admin pode ver participantes e QR Codes
+        if (event.organizerId !== req.user.id && !req.user.isAdmin) {
+            return res.status(403).json({ message: 'Acesso negado.' });
+        }
 
         const tickets = await prisma.ticket.findMany({
-            where: { eventId: eventId },
+            where: { eventId },
             orderBy: { createdAt: 'desc' }
         });
 
-        const participants = await Promise.all(tickets.map(async (t) => {
-            const user = await prisma.user.findUnique({ where: { id: t.userId } });
-            const tType = t.ticketTypeId ? await prisma.ticketType.findUnique({ where: { id: t.ticketTypeId } }) : null;
+        const userIds = [...new Set(tickets.map((t) => t.userId))];
+        const ticketTypeIds = [...new Set(tickets.map((t) => t.ticketTypeId).filter(Boolean))];
 
-            let customData = {};
-            if (t.participantData) {
-                try {
-                    customData = typeof t.participantData === 'string'
-                        ? JSON.parse(t.participantData)
-                        : t.participantData;
-                } catch (e) {}
-            }
+        const [users, ticketTypes] = await Promise.all([
+            userIds.length > 0
+                ? prisma.user.findMany({
+                    where: { id: { in: userIds } },
+                    select: { id: true, name: true, email: true }
+                })
+                : [],
+            ticketTypeIds.length > 0
+                ? prisma.ticketType.findMany({
+                    where: { id: { in: ticketTypeIds } },
+                    select: { id: true, name: true, batchName: true }
+                })
+                : []
+        ]);
 
+        const userMap = new Map(users.map((u) => [u.id, u]));
+        const typeMap = new Map(ticketTypes.map((tt) => [tt.id, tt]));
+
+        const participants = tickets.map((t) => {
+            const user = userMap.get(t.userId);
+            const tType = t.ticketTypeId ? typeMap.get(t.ticketTypeId) : null;
+            const rawCustomData = safeJsonParse(t.participantData, {});
+            const customData =
+                rawCustomData && typeof rawCustomData === 'object' && !Array.isArray(rawCustomData)
+                    ? rawCustomData
+                    : {};
+
+            // 🛡️ Espalha customData antes para que respostas do formulário nunca sobrescrevam campos oficiais do ingresso
             return {
+                ...customData,
                 id: t.id,
                 status: t.status,
                 buyerName: user?.name || 'Desconhecido',
@@ -630,20 +872,19 @@ const getEventParticipants = async (req, res) => {
                 code: t.qrCodeData,
                 ticketType: tType?.name || 'Geral',
                 batch: tType?.batchName || 'Lote Único',
-                purchaseDate: t.createdAt,
-                ...customData
+                purchaseDate: t.createdAt
             };
-        }));
+        });
 
-        res.json({
+        return res.json({
             eventTitle: event.title,
             eventImageUrl: event.imageUrl,
-            formSchema: typeof event.formSchema === 'string' ? JSON.parse(event.formSchema) : (event.formSchema || []),
-            participants: participants
+            formSchema: safeJsonParse(event.formSchema, []),
+            participants
         });
     } catch (error) {
-        console.error("Erro ao buscar participantes:", error);
-        res.status(500).json({ message: 'Erro interno ao carregar a lista de participantes.' });
+        console.error('Erro ao buscar participantes:', error);
+        return res.status(500).json({ message: 'Erro interno ao carregar a lista de participantes.' });
     }
 };
 
@@ -651,38 +892,59 @@ const toggleTicketStatus = async (req, res) => {
     try {
         const ticketId = req.params.ticketId || req.params.id || req.body.ticketId;
 
-        const ticket = await prisma.ticket.findUnique({
-            where: { id: ticketId },
-            include: { event: true }
-        });
-
-        if (!ticket) return res.status(404).json({ message: "Ingresso não encontrado." });
-        if (ticket.event.organizerId !== req.user.id && !req.user.isAdmin) {
-            return res.status(403).json({ message: "Sem permissão." });
+        if (!ticketId) {
+            return res.status(400).json({ message: 'ID do ingresso obrigatório.' });
         }
 
-        const newStatus = ticket.status === 'valid' ? 'used' : 'valid';
+        // Ticket não possui @relation 'event' no schema.prisma -> buscar separadamente
+        const ticket = await prisma.ticket.findUnique({ where: { id: ticketId } });
+        if (!ticket) return res.status(404).json({ message: 'Ingresso não encontrado.' });
 
-        await prisma.ticket.update({
-            where: { id: ticketId },
+        const event = await prisma.event.findUnique({
+            where: { id: ticket.eventId },
+            select: { organizerId: true }
+        });
+        if (!event) return res.status(404).json({ message: 'Evento não encontrado.' });
+
+        if (event.organizerId !== req.user.id && !req.user.isAdmin) {
+            return res.status(403).json({ message: 'Sem permissão.' });
+        }
+
+        if (ticket.status !== 'VALID' && ticket.status !== 'USED') {
+            return res.status(400).json({
+                message: `Não é possível alternar um ingresso com status ${ticket.status}.`
+            });
+        }
+
+        // Enum IssuedTicketStatus é MAIÚSCULO: VALID / USED
+        const newStatus = ticket.status === 'VALID' ? 'USED' : 'VALID';
+
+        const updated = await prisma.ticket.updateMany({
+            where: { id: ticketId, status: ticket.status },
             data: {
                 status: newStatus,
-                usedAt: newStatus === 'used' ? new Date() : null
+                usedAt: newStatus === 'USED' ? new Date() : null
             }
         });
 
-        res.json({ success: true, newStatus });
+        if (updated.count === 0) {
+            return res.status(409).json({
+                message: 'O status deste ingresso foi alterado por outra ação. Atualize a lista.'
+            });
+        }
+
+        return res.json({ success: true, newStatus });
     } catch (error) {
-        console.error("Erro toggleTicketStatus:", error);
-        res.status(500).json({ message: "Erro ao alterar o status do ingresso." });
+        console.error('Erro toggleTicketStatus:', error);
+        return res.status(500).json({ message: 'Erro ao alterar o status do ingresso.' });
     }
 };
 
-const toggleFavorite = async (req, res) => { res.status(200).json({ success: true }); };
-const getPendingEvents = async (req, res) => { res.json([]); };
-const getPendingHighlights = async (req, res) => { res.json([]); };
-const approveHighlight = async (req, res) => { res.json({}); };
-const rejectHighlight = async (req, res) => { res.json({}); };
+const toggleFavorite = async (req, res) => { return res.status(200).json({ success: true }); };
+const getPendingEvents = async (req, res) => { return res.json([]); };
+const getPendingHighlights = async (req, res) => { return res.json([]); };
+const approveHighlight = async (req, res) => { return res.json({}); };
+const rejectHighlight = async (req, res) => { return res.json({}); };
 
 module.exports = {
     createEvent, updateEvent, getMyEvents, getEvents, getEventById,

@@ -16,6 +16,14 @@ const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/a
 
 const STEPS = ['Informações', 'Agenda e Local', 'Ingressos', 'Publicação'];
 
+const safeParseJson = async (response) => {
+    try {
+        return await response.json();
+    } catch {
+        return {};
+    }
+};
+
 const CadastroEvento = () => {
     const router = useRouter();
 
@@ -70,13 +78,12 @@ const CadastroEvento = () => {
             const descParam = params.get('desc');
             const orgParam = params.get('org');
 
-            if (imgParam) setImagePreview(decodeURIComponent(imgParam));
-            if (descParam) setDescription(decodeURIComponent(descParam));
+            if (imgParam) setImagePreview(imgParam);
+            if (descParam) setDescription(descParam);
             if (orgParam) {
-                const decodedOrg = decodeURIComponent(orgParam);
-                setTitle(decodedOrg);
-                setOrganizers([{ name: decodedOrg, instagram: `@${decodedOrg.toLowerCase().replace(/\s+/g, '')}` }]);
-                toast.success(`Dados de @${decodedOrg} importados com sucesso!`);
+                setTitle(orgParam);
+                setOrganizers([{ name: orgParam, instagram: `@${orgParam.toLowerCase().replace(/\s+/g, '')}` }]);
+                toast.success(`Dados de @${orgParam} importados com sucesso!`);
             }
         }
     }, []);
@@ -109,7 +116,7 @@ const CadastroEvento = () => {
     };
 
     const handleImageUpload = (e) => {
-        const file = e.target.files[0];
+        const file = e.target.files?.[0];
         if (file) {
             if (file.size > 5 * 1024 * 1024) return toast.error('Imagem muito grande (Máx: 5MB)');
             setImageFile(file);
@@ -122,7 +129,7 @@ const CadastroEvento = () => {
         setIsImportingInsta(true);
         try {
             const res = await fetch(`https://graph.facebook.com/v15.0/instagram_oembed?url=${encodeURIComponent(instagramImportUrl)}&omitscript=true`);
-            const data = await res.json();
+            const data = await safeParseJson(res);
             if (data && data.thumbnail_url) {
                 setImagePreview(data.thumbnail_url);
                 if (data.title) setDescription(data.title);
@@ -209,29 +216,38 @@ const CadastroEvento = () => {
     const handleNextStep = () => {
         if (currentStep === 1) {
             if (!imageFile && !imagePreview) return toast.error('Adicione uma capa ou importe do Instagram.');
-            if (!title || !category || !description) return toast.error('Preencha as informações principais.');
+            if (!title.trim() || !category || !description.trim()) return toast.error('Preencha as informações principais.');
             for (const org of organizers) {
-                if (!org.name) return toast.error('Preencha o nome de todos os organizadores.');
+                if (!org.name.trim()) return toast.error('Preencha o nome de todos os organizadores.');
             }
         }
         if (currentStep === 2) {
-            if (!locationName || !addressCity) return toast.error('Preencha o local e a cidade.');
+            if (!locationName.trim() || !addressCity.trim()) return toast.error('Preencha o local e a cidade.');
             for (let i = 0; i < sessions.length; i++) {
                 if (!sessions[i].date || !sessions[i].time) return toast.error(`Preencha data e hora da sessão ${i + 1}`);
             }
         }
         if (currentStep === 3 && sellOnPlatform) {
             for (let i = 0; i < tickets.length; i++) {
-                if (!tickets[i].name) return toast.error(`Preencha o nome do ingresso ${i + 1}`);
-                if (!tickets[i].isFree && !tickets[i].price) return toast.error(`Preencha o preço do ingresso ${i + 1}`);
-                if (!tickets[i].quantity) return toast.error(`Preencha a quantidade do ingresso ${i + 1}`);
-                if (tickets[i].hasSchedule && (!tickets[i].activityDate || !tickets[i].startTime)) {
-                    return toast.error(`Preencha a data e horário da atividade: ${tickets[i].name || i + 1}`);
+                const t = tickets[i];
+                if (!t.name.trim()) return toast.error(`Preencha o nome do ingresso ${i + 1}`);
+                if (!t.isFree) {
+                    const parsedPrice = parseFloat(String(t.price).replace(',', '.'));
+                    if (t.price === '' || t.price === null || !Number.isFinite(parsedPrice) || parsedPrice < 0) {
+                        return toast.error(`Preencha um preço válido no ingresso ${i + 1}`);
+                    }
+                }
+                const parsedQty = parseInt(t.quantity, 10);
+                if (!t.quantity || !Number.isInteger(parsedQty) || parsedQty < 1) {
+                    return toast.error(`Preencha uma quantidade válida no ingresso ${i + 1}`);
+                }
+                if (t.hasSchedule && (!t.activityDate || !t.startTime)) {
+                    return toast.error(`Preencha a data e horário da atividade: ${t.name || i + 1}`);
                 }
             }
             if (requireCustomForm) {
                 for (const f of formFields) {
-                    if (!f.label) return toast.error('Preencha a pergunta em todos os campos personalizados.');
+                    if (!f.label.trim()) return toast.error('Preencha a pergunta em todos os campos personalizados.');
                 }
             }
         }
@@ -249,20 +265,20 @@ const CadastroEvento = () => {
         if (!termsAccepted) return toast.error('Você deve confirmar e aceitar os termos.');
 
         const formData = new FormData();
-        formData.append('title', title);
-        formData.append('description', description);
+        formData.append('title', title.trim());
+        formData.append('description', description.trim());
         formData.append('category', category);
         formData.append('ageRating', ageRating);
 
         if (imageFile) {
             formData.append('image', imageFile);
         } else if (imagePreview) {
-            formData.append('imageUrl', imagePreview);
+            formData.append('imageUrl', imagePreview.trim());
         }
 
-        formData.append('sellOnPlatform', sellOnPlatform);
+        formData.append('sellOnPlatform', sellOnPlatform ? 'true' : 'false');
         if (!sellOnPlatform) {
-            formData.append('externalUrl', externalUrl);
+            formData.append('externalUrl', externalUrl.trim());
             formData.append('isInformational', 'true');
             formData.append('formSchema', '[]');
         } else {
@@ -270,12 +286,13 @@ const CadastroEvento = () => {
             formData.append('isInformational', 'false');
 
             const formattedTickets = tickets.map((t) => {
-                const parsedPrice = parseFloat(t.price.toString().replace(',', '.'));
+                const parsedPrice = parseFloat(String(t.price || 0).replace(',', '.'));
+                const safePrice = Number.isFinite(parsedPrice) && parsedPrice >= 0 ? parsedPrice : 0;
                 return {
-                    name: t.name,
-                    price: t.isFree ? 0 : Math.round(parsedPrice * 100),
-                    quantity: parseInt(t.quantity, 10),
-                    isFree: t.isFree,
+                    name: t.name.trim(),
+                    price: t.isFree ? 0 : Math.round(safePrice * 100), // Int em centavos
+                    quantity: parseInt(t.quantity, 10) || 0,
+                    isFree: Boolean(t.isFree),
                     hasSchedule: Boolean(t.hasSchedule),
                     activityDate: t.hasSchedule && t.activityDate ? t.activityDate : null,
                     startTime: t.hasSchedule ? t.startTime : null,
@@ -310,11 +327,15 @@ const CadastroEvento = () => {
         if (formattedSessions.length > 0) formData.append('date', formattedSessions[0].date);
         formData.append('sessions', JSON.stringify(formattedSessions));
 
-        formData.append('location', locationName);
-        formData.append('city', addressCity);
+        formData.append('location', locationName.trim());
+        formData.append('city', addressCity.trim());
         formData.append('address', JSON.stringify({
-            street: addressStreet, number: addressNumber, district: addressDistrict,
-            city: addressCity, state: addressState, zipCode: addressZipCode
+            street: addressStreet.trim(),
+            number: addressNumber.trim(),
+            district: addressDistrict.trim(),
+            city: addressCity.trim(),
+            state: addressState.trim(),
+            zipCode: addressZipCode.trim()
         }));
 
         formData.append('organizerInfo', JSON.stringify(organizers));
@@ -334,12 +355,15 @@ const CadastroEvento = () => {
                 return;
             }
 
-            if (!res.ok) throw new Error('Erro ao criar evento.');
+            const data = await safeParseJson(res);
+            if (!res.ok) {
+                throw new Error(data?.message || data?.msg || 'Erro ao criar evento.');
+            }
 
-            toast.success('Publicado na Agenda Cultural!');
+            toast.success('Evento enviado para análise na Agenda Cultural!');
             setTimeout(() => router.push('/dashboard'), 1500);
         } catch (err) {
-            toast.error(err.message);
+            toast.error(err?.message || 'Erro de conexão com o servidor.');
         } finally {
             setLoading(false);
         }
@@ -891,9 +915,9 @@ const CadastroEvento = () => {
                                                                 {t.isFree
                                                                     ? 'Gratuito'
                                                                     : t.price
-                                                                    ? `R$ ${t.price}`
-                                                                    : 'Preço não definido'}{' '}
-                                                                • {t.quantity ? `${t.quantity} vagas` : 'Vagas não definidas'}
+                                                                        ? `R$ ${t.price}`
+                                                                        : 'Preço não definido'}{' '}
+                                                                - {t.quantity ? `${t.quantity} vagas` : 'Vagas não definidas'}
                                                             </span>
                                                         </div>
                                                         <span className={styles.chevronIcon}>
@@ -1065,7 +1089,9 @@ const CadastroEvento = () => {
                                             <FaRegCircle size={22} className={styles.featuredIconOff} />
                                         )}
                                     </div>
-                                    <p>Aparecerá nos banners em destaque no topo da agenda cultural da cidade.</p>
+                                    <p>
+                                        Após aprovação da equipe e confirmação do pagamento, aparecerá nos banners em destaque no topo da agenda cultural da cidade.
+                                    </p>
                                 </div>
 
                                 <div className={styles.summaryBox}>

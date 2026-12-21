@@ -1,11 +1,15 @@
 const express = require('express');
 const router = express.Router();
 const artistController = require('../controllers/artistController');
-// Importe seu middleware de autenticação se houver, ex: const auth = require('../middlewares/auth');
+const authMiddleware = require('../middleware/authMiddleware');
+const adminMiddleware = require('../middleware/adminMiddleware');
 
-router.post('/', artistController.createArtist); // Adicionar middleware de admin/auth depois
+// Leitura pública
 router.get('/', artistController.getAllArtists);
-router.put('/:id', artistController.updateArtist);
-router.delete('/:id', artistController.deleteArtist);
+
+// Escrita protegida (somente admin)
+router.post('/', authMiddleware, adminMiddleware, artistController.createArtist);
+router.put('/:id', authMiddleware, adminMiddleware, artistController.updateArtist);
+router.delete('/:id', authMiddleware, adminMiddleware, artistController.deleteArtist);
 
 module.exports = router;

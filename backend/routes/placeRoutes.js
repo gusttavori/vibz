@@ -1,10 +1,15 @@
 const express = require('express');
 const router = express.Router();
 const placeController = require('../controllers/placeController');
+const authMiddleware = require('../middleware/authMiddleware');
+const adminMiddleware = require('../middleware/adminMiddleware');
 
-router.post('/', placeController.createPlace); 
+// Leitura pública
 router.get('/', placeController.getAllPlaces);
-router.put('/:id', placeController.updatePlace);
-router.delete('/:id', placeController.deletePlace);
+
+// Escrita protegida (somente admin)
+router.post('/', authMiddleware, adminMiddleware, placeController.createPlace);
+router.put('/:id', authMiddleware, adminMiddleware, placeController.updatePlace);
+router.delete('/:id', authMiddleware, adminMiddleware, placeController.deletePlace);
 
 module.exports = router;

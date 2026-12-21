@@ -3,19 +3,26 @@
 import React, { useState, useEffect } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import Header from '@/components/Header';
-import Footer from '@/components/Footer';
-import styles from '@/app/admin/new/CadastroEvento.module.css'; 
-import { 
-    FaImage, FaInstagram, FaPlus, FaTrashAlt, 
+import styles from '@/app/admin/new/CadastroEvento.module.css';
+import {
+    FaImage, FaInstagram, FaPlus, FaTrashAlt,
     FaTicketAlt, FaCalendarAlt, FaMapMarkerAlt, FaMusic,
     FaAlignLeft, FaArrowLeft, FaArrowRight, FaStar,
-    FaClipboardList, FaUserLock, FaCheckCircle, FaRegCircle, FaLink,
-    FaClipboardCheck, FaChevronDown, FaChevronUp, FaCopy
+    FaUserLock, FaCheckCircle, FaRegCircle, FaLink,
+    FaClipboardCheck
 } from 'react-icons/fa';
-import toast, { Toaster } from 'react-hot-toast'; 
+import toast, { Toaster } from 'react-hot-toast';
 
 const getApiBaseUrl = () => {
     return process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
+};
+
+const safeParseJson = async (response) => {
+    try {
+        return await response.json();
+    } catch {
+        return {};
+    }
 };
 
 const parseLocalDatetime = (utcString) => {
@@ -29,7 +36,7 @@ const parseLocalDatetime = (utcString) => {
         const hours = String(d.getHours()).padStart(2, '0');
         const minutes = String(d.getMinutes()).padStart(2, '0');
         return { date: `${year}-${month}-${day}`, time: `${hours}:${minutes}` };
-    } catch (e) {
+    } catch {
         return { date: '', time: '' };
     }
 };
@@ -48,12 +55,12 @@ const FormSkeleton = () => (
         <Header />
         <main className={styles.mainContent}>
             <div className={styles.pageHeader}>
-                <div className={`${styles.skSubtitle} ${styles.skeletonPulse}`} style={{width: '100px'}}></div>
-                <div className={`${styles.skTitle} ${styles.skeletonPulse}`} style={{width: '300px', height: '40px', marginTop: '10px'}}></div>
+                <div className={`${styles.skSubtitle} ${styles.skeletonPulse}`} style={{ width: '100px' }} />
+                <div className={`${styles.skTitle} ${styles.skeletonPulse}`} style={{ width: '300px', height: '40px', marginTop: '10px' }} />
             </div>
             <div className={styles.formContainer}>
-                {[1, 2, 3, 4].map(i => (
-                    <div key={i} className={styles.skCard} style={{height: '200px', marginBottom: '20px', borderRadius: '20px', background: '#fff', border: '1px solid #eee'}}></div>
+                {[1, 2, 3, 4].map((i) => (
+                    <div key={i} className={styles.skCard} style={{ height: '200px', marginBottom: '20px', borderRadius: '20px', background: '#fff', border: '1px solid #eee' }} />
                 ))}
             </div>
         </main>
@@ -70,18 +77,18 @@ const EditarEvento = () => {
     const [currentStep, setCurrentStep] = useState(1);
     const [loadingData, setLoadingData] = useState(true);
     const [saving, setSaving] = useState(false);
-    
+
     // --- ESTADOS DOS DADOS ---
     const [title, setTitle] = useState('');
     const [description, setDescription] = useState('');
     const [category, setCategory] = useState('');
     const [ageRating, setAgeRating] = useState('Livre');
-    const [imageFile, setImageFile] = useState(null); 
-    const [imagePreview, setImagePreview] = useState(''); 
+    const [imageFile, setImageFile] = useState(null);
+    const [imagePreview, setImagePreview] = useState('');
     const [refundPolicy, setRefundPolicy] = useState('O cancelamento pode ser solicitado em até 7 dias após a compra.');
 
     const [sessions, setSessions] = useState([{ date: '', time: '', endDate: '', endTime: '', lineup: [] }]);
-    
+
     const [locationName, setLocationName] = useState('');
     const [addressStreet, setAddressStreet] = useState('');
     const [addressNumber, setAddressNumber] = useState('');
@@ -89,28 +96,28 @@ const EditarEvento = () => {
     const [addressCity, setAddressCity] = useState('');
     const [addressState, setAddressState] = useState('');
     const [addressZipCode, setAddressZipCode] = useState('');
-    
+
     const [organizerName, setOrganizerName] = useState('');
     const [organizerInstagram, setOrganizerInstagram] = useState('');
-    
+
     const [sellOnPlatform, setSellOnPlatform] = useState(true);
-    const [externalUrl, setExternalUrl] = useState(''); 
+    const [externalUrl, setExternalUrl] = useState('');
 
     const [ticketTypes, setTicketTypes] = useState([]);
-    
+
     // --- FORMULÁRIO PERSONALIZADO ---
     const [requireCustomForm, setRequireCustomForm] = useState(false);
     const [formFields, setFormFields] = useState([{ id: 1, label: '', type: 'text', required: true }]);
 
     // --- DESTAQUE ---
-    const [highlightTier, setHighlightTier] = useState(null); 
+    const [highlightTier, setHighlightTier] = useState(null);
     const [highlightDays, setHighlightDays] = useState(7);
     const [prices, setPrices] = useState({ standardPrice: 2, premiumPrice: 100 });
     const [termsAccepted, setTermsAccepted] = useState(false);
 
     const handleZipCodeChange = (value) => {
-        const cleanValue = value.replace(/\D/g, "");
-        const maskedValue = cleanValue.replace(/^(\d{5})(\d)/, "$1-$2").substring(0, 9);
+        const cleanValue = value.replace(/\D/g, '');
+        const maskedValue = cleanValue.replace(/^(\d{5})(\d)/, '$1-$2').substring(0, 9);
         setAddressZipCode(maskedValue);
     };
 
@@ -121,14 +128,27 @@ const EditarEvento = () => {
             try {
                 const configRes = await fetch(`${API_BASE_URL}/config/prices`);
                 if (configRes.ok) {
-                    const configData = await configRes.json();
-                    setPrices(configData);
+                    const configData = await safeParseJson(configRes);
+                    if (configData && typeof configData === 'object') {
+                        setPrices({
+                            standardPrice: Number(configData.standardPrice) || 2,
+                            premiumPrice: Number(configData.premiumPrice) || 100
+                        });
+                    }
                 }
 
-                // Carrega os dados do evento sem Auth (rota publica)
-                const res = await fetch(`${API_BASE_URL}/events/${eventId}`);
-                if (!res.ok) throw new Error("Evento não encontrado");
-                const data = await res.json();
+                // credentials: 'include' garante acesso a eventos pending/rejected e campos privados do organizador/admin
+                const res = await fetch(`${API_BASE_URL}/events/${eventId}`, {
+                    method: 'GET',
+                    credentials: 'include'
+                });
+                if (res.status === 401 || res.status === 403) {
+                    toast.error('Você precisa estar logado como organizador para editar este evento.');
+                    router.push('/login');
+                    return;
+                }
+                if (!res.ok) throw new Error('Evento não encontrado');
+                const data = await safeParseJson(res);
 
                 setTitle(data.title || '');
                 setDescription(data.description || '');
@@ -136,15 +156,15 @@ const EditarEvento = () => {
                 setAgeRating(data.ageRating || 'Livre');
                 setImagePreview(data.imageUrl || '');
                 setRefundPolicy(data.refundPolicy || '');
-                
+
                 setSellOnPlatform(!data.isInformational);
                 setExternalUrl(data.externalUrl || '');
 
                 setHighlightTier(data.highlightTier || null);
                 setHighlightDays(data.highlightDuration || 7);
 
-                if (data.sessions && data.sessions.length > 0) {
-                    setSessions(data.sessions.map(s => {
+                if (Array.isArray(data.sessions) && data.sessions.length > 0) {
+                    setSessions(data.sessions.map((s) => {
                         const start = parseLocalDatetime(s.date);
                         const end = s.endDate ? parseLocalDatetime(s.endDate) : { date: '', time: '' };
                         return {
@@ -152,7 +172,7 @@ const EditarEvento = () => {
                             time: start.time || (s.time ? s.time.slice(0, 5) : ''),
                             endDate: end.date,
                             endTime: end.time || (s.endTime ? s.endTime.slice(0, 5) : ''),
-                            lineup: s.lineup || [] 
+                            lineup: s.lineup || []
                         };
                     }));
                 }
@@ -168,19 +188,26 @@ const EditarEvento = () => {
                     setAddressZipCode(addr.zipCode || '');
                 }
 
-                const org = data.organizerInfo || data.organizer || {};
-                setOrganizerName(org.name || '');
-                setOrganizerInstagram(org.instagram || '');
+                // organizerInfo pode vir como array [{ name, instagram }], objeto ou JSON string
+                let rawOrg = data.organizerInfo;
+                if (typeof rawOrg === 'string') {
+                    try { rawOrg = JSON.parse(rawOrg); } catch { rawOrg = null; }
+                }
+                const org = Array.isArray(rawOrg)
+                    ? (rawOrg[0] || data.organizer || {})
+                    : (rawOrg || data.organizer || {});
+                setOrganizerName(org.name || data.organizerName || '');
+                setOrganizerInstagram(org.instagram || data.organizerInstagram || '');
 
-                if (data.formSchema && data.formSchema.length > 0) {
+                if (Array.isArray(data.formSchema) && data.formSchema.length > 0) {
                     setRequireCustomForm(true);
-                    setFormFields(data.formSchema.map((q, idx) => ({ ...q, id: idx })));
+                    setFormFields(data.formSchema.map((q, idx) => ({ ...q, id: q.id ?? idx })));
                 }
 
                 const rawTickets = data.ticketTypes || data.tickets || [];
                 const finalTicketsMap = new Map();
 
-                rawTickets.forEach(t => {
+                rawTickets.forEach((t) => {
                     const actDate = extractDateSafely(t.activityDate);
                     const tStart = t.startTime || '';
                     const tEnd = t.endTime || '';
@@ -188,10 +215,10 @@ const EditarEvento = () => {
 
                     if (!finalTicketsMap.has(uniqueKey)) {
                         finalTicketsMap.set(uniqueKey, {
-                            uniqueGroupId: uniqueKey, 
+                            uniqueGroupId: uniqueKey,
                             name: t.name || 'Geral',
                             category: t.category || 'Inteira',
-                            isHalfPrice: t.isHalfPrice || false,
+                            isHalfPrice: Boolean(t.isHalfPrice),
                             maxPerUser: t.maxPerUser || 4,
                             hasSchedule: !!(actDate || tStart),
                             activityDate: actDate,
@@ -202,11 +229,17 @@ const EditarEvento = () => {
                     }
 
                     const group = finalTicketsMap.get(uniqueKey);
+                    // Converte centavos (Int no PostgreSQL) para reais no input
+                    const priceInReais =
+                        t.price !== undefined && t.price !== null && Number.isFinite(Number(t.price))
+                            ? (Number(t.price) / 100).toFixed(2)
+                            : '';
+
                     group.batches.push({
-                        id: t.id || t._id, 
+                        id: t.id || t._id,
                         name: t.batchName || t.batch || 'Lote',
-                        price: t.price !== undefined && t.price !== null ? parseFloat(t.price) : '',
-                        quantity: t.quantity !== undefined && t.quantity !== null ? parseInt(t.quantity) : ''
+                        price: priceInReais,
+                        quantity: t.quantity !== undefined && t.quantity !== null ? parseInt(t.quantity, 10) : ''
                     });
                 });
 
@@ -214,21 +247,33 @@ const EditarEvento = () => {
                 if (finalTickets.length > 0) {
                     setTicketTypes(finalTickets);
                 } else {
-                    setTicketTypes([{ uniqueGroupId: Date.now().toString(), name: '', category: 'Inteira', isHalfPrice: false, hasSchedule: false, maxPerUser: 4, activityDate: '', startTime: '', endTime: '', batches: [{ id: null, name: '1º Lote', price: '', quantity: '' }] }]);
+                    setTicketTypes([
+                        {
+                            uniqueGroupId: Date.now().toString(),
+                            name: '',
+                            category: 'Inteira',
+                            isHalfPrice: false,
+                            hasSchedule: false,
+                            maxPerUser: 4,
+                            activityDate: '',
+                            startTime: '',
+                            endTime: '',
+                            batches: [{ id: null, name: '1º Lote', price: '', quantity: '' }]
+                        }
+                    ]);
                 }
-
             } catch (err) {
                 console.error(err);
-                toast.error("Erro ao carregar dados do evento.");
+                toast.error('Erro ao carregar dados do evento.');
             } finally {
                 setLoadingData(false);
             }
         };
         fetchInitialData();
-    }, [eventId, API_BASE_URL]);
+    }, [eventId, API_BASE_URL, router]);
 
     const handleImageUpload = (e) => {
-        const file = e.target.files[0];
+        const file = e.target.files?.[0];
         if (file) {
             if (file.size > 5 * 1024 * 1024) return toast.error('Imagem muito grande (Máx 5MB)');
             setImageFile(file);
@@ -261,18 +306,27 @@ const EditarEvento = () => {
         updated[sessionIndex].lineup[artistIndex][field] = value;
         setSessions(updated);
     };
-    
+
     // --- FUNÇÕES DE INGRESSOS ---
     const handleAddTicketType = () => {
-        setTicketTypes([...ticketTypes, { 
-            uniqueGroupId: Date.now().toString(),
-            name: '', category: 'Inteira', isHalfPrice: false,
-            hasSchedule: false, maxPerUser: 4, activityDate: '', startTime: '', endTime: '',
-            batches: [{ id: null, name: `1º Lote`, price: '', quantity: '' }] 
-        }]);
+        setTicketTypes([
+            ...ticketTypes,
+            {
+                uniqueGroupId: Date.now().toString(),
+                name: '',
+                category: 'Inteira',
+                isHalfPrice: false,
+                hasSchedule: false,
+                maxPerUser: 4,
+                activityDate: '',
+                startTime: '',
+                endTime: '',
+                batches: [{ id: null, name: '1º Lote', price: '', quantity: '' }]
+            }
+        ]);
     };
     const handleRemoveTicketType = (i) => {
-        if (ticketTypes.length === 1) return toast.error("Mínimo de 1 tipo de ingresso.");
+        if (ticketTypes.length === 1) return toast.error('Mínimo de 1 tipo de ingresso.');
         setTicketTypes(ticketTypes.filter((_, idx) => idx !== i));
     };
     const handleChangeTicketType = (index, field, value) => {
@@ -294,7 +348,7 @@ const EditarEvento = () => {
     };
     const handleRemoveBatch = (typeIndex, batchIndex) => {
         const updated = [...ticketTypes];
-        if (updated[typeIndex].batches.length === 1) return toast.error("Mínimo de 1 lote por ingresso.");
+        if (updated[typeIndex].batches.length === 1) return toast.error('Mínimo de 1 lote por ingresso.');
         updated[typeIndex].batches = updated[typeIndex].batches.filter((_, i) => i !== batchIndex);
         setTicketTypes(updated);
     };
@@ -306,46 +360,53 @@ const EditarEvento = () => {
 
     // --- FUNÇÕES DO FORMULÁRIO PERSONALIZADO ---
     const handleAddFormField = () => setFormFields([...formFields, { id: Date.now(), label: '', type: 'text', required: true }]);
-    const handleRemoveFormField = (id) => setFormFields(formFields.filter(f => f.id !== id));
-    const handleChangeFormField = (id, field, value) => setFormFields(formFields.map(f => f.id === id ? { ...f, [field]: value } : f));
+    const handleRemoveFormField = (id) => setFormFields(formFields.filter((f) => f.id !== id));
+    const handleChangeFormField = (id, field, value) => setFormFields(formFields.map((f) => (f.id === id ? { ...f, [field]: value } : f)));
 
     // --- WIZARD NAVEGAÇÃO E VALIDAÇÃO ---
     const handleNextStep = () => {
         if (currentStep === 1) {
-            if (!title || !category || !description) return toast.error('Preencha as informações principais.');
+            if (!title.trim() || !category || !description.trim()) return toast.error('Preencha as informações principais.');
         }
         if (currentStep === 2) {
-            if (!locationName || !addressCity) return toast.error('Preencha o local e a cidade.');
+            if (!locationName.trim() || !addressCity.trim()) return toast.error('Preencha o local e a cidade.');
             for (let i = 0; i < sessions.length; i++) {
                 if (!sessions[i].date || !sessions[i].time) return toast.error(`Preencha data e hora da sessão ${i + 1}`);
             }
         }
         if (currentStep === 3) {
-            if (!sellOnPlatform && !externalUrl && category !== 'Bares e Entretenimento') {
+            if (!sellOnPlatform && !externalUrl.trim() && category !== 'Bares e Entretenimento') {
                 return toast.error('Insira o link oficial de vendas ou reserva.');
             }
             if (sellOnPlatform) {
                 for (const type of ticketTypes) {
-                    if (!type.name) return toast.error("Nome do ingresso é obrigatório.");
-                    if (type.hasSchedule && (!type.activityDate || !type.startTime)) return toast.error(`Preencha a programação para o ingresso "${type.name}"`);
+                    if (!type.name.trim()) return toast.error('Nome do ingresso é obrigatório.');
+                    if (type.hasSchedule && (!type.activityDate || !type.startTime)) {
+                        return toast.error(`Preencha a programação para o ingresso "${type.name}"`);
+                    }
                     for (const batch of type.batches) {
-                        if (batch.price === '' || batch.price === null) return toast.error(`Preço obrigatório em ${type.name}`);
-                        if (!batch.quantity) return toast.error(`Quantidade obrigatória em ${type.name}`);
+                        const parsedPrice = parseFloat(String(batch.price).replace(',', '.'));
+                        if (batch.price === '' || batch.price === null || !Number.isFinite(parsedPrice) || parsedPrice < 0) {
+                            return toast.error(`Preço inválido em ${type.name}`);
+                        }
+                        if (!batch.quantity || parseInt(batch.quantity, 10) < 1) {
+                            return toast.error(`Quantidade obrigatória em ${type.name}`);
+                        }
                     }
                 }
                 if (requireCustomForm) {
-                    for (let f of formFields) {
-                        if (!f.label) return toast.error('Preencha a pergunta em todos os campos personalizados.');
+                    for (const f of formFields) {
+                        if (!f.label.trim()) return toast.error('Preencha a pergunta em todos os campos personalizados.');
                     }
                 }
             }
         }
-        setCurrentStep(prev => Math.min(prev + 1, 4));
+        setCurrentStep((prev) => Math.min(prev + 1, 4));
         window.scrollTo({ top: 0, behavior: 'smooth' });
     };
 
     const handlePrevStep = () => {
-        setCurrentStep(prev => Math.max(prev - 1, 1));
+        setCurrentStep((prev) => Math.max(prev - 1, 1));
         window.scrollTo({ top: 0, behavior: 'smooth' });
     };
 
@@ -353,58 +414,71 @@ const EditarEvento = () => {
     const handleSubmit = async (e) => {
         e.preventDefault();
         if (!termsAccepted) return toast.error('Você deve confirmar e aceitar os termos.');
-        
+
         setSaving(true);
 
         const formData = new FormData();
-        formData.append('title', title);
-        formData.append('description', description);
+        formData.append('title', title.trim());
+        formData.append('description', description.trim());
         formData.append('category', category);
         formData.append('ageRating', ageRating);
         formData.append('refundPolicy', refundPolicy);
-        
+
         formData.append('sellOnPlatform', sellOnPlatform ? 'true' : 'false');
         formData.append('isInformational', sellOnPlatform ? 'false' : 'true');
-        formData.append('externalUrl', sellOnPlatform ? '' : externalUrl);
-        
+        formData.append('externalUrl', sellOnPlatform ? '' : externalUrl.trim());
+
         if (imageFile) formData.append('image', imageFile);
 
-        const formattedSessions = sessions.map(s => {
+        const formattedSessions = sessions.map((s) => {
             let isoStart = null;
             let isoEnd = null;
-            try { isoStart = new Date(`${s.date}T${s.time}:00`).toISOString(); } catch(e) {}
-            try { if (s.endDate) isoEnd = new Date(`${s.endDate}T${s.endTime || '00:00'}:00`).toISOString(); } catch(e) {}
-            return { 
+            try { isoStart = new Date(`${s.date}T${s.time}:00`).toISOString(); } catch {}
+            try { if (s.endDate) isoEnd = new Date(`${s.endDate}T${s.endTime || '00:00'}:00`).toISOString(); } catch {}
+            return {
                 date: isoStart || s.date,
                 endDate: isoEnd || s.endDate,
-                lineup: s.lineup || [] 
+                lineup: s.lineup || []
             };
         });
         formData.append('sessions', JSON.stringify(formattedSessions));
         if (formattedSessions.length > 0) formData.append('date', formattedSessions[0].date);
 
-        formData.append('location', locationName);
-        formData.append('city', addressCity);
+        formData.append('location', locationName.trim());
+        formData.append('city', addressCity.trim());
         formData.append('address', JSON.stringify({
-            street: addressStreet, number: addressNumber, district: addressDistrict, 
-            city: addressCity, state: addressState, zipCode: addressZipCode
+            street: addressStreet.trim(),
+            number: addressNumber.trim(),
+            district: addressDistrict.trim(),
+            city: addressCity.trim(),
+            state: addressState.trim(),
+            zipCode: addressZipCode.trim()
         }));
 
         const flatTickets = [];
         if (sellOnPlatform) {
-            ticketTypes.forEach(type => {
-                type.batches.forEach(batch => {
+            ticketTypes.forEach((type) => {
+                type.batches.forEach((batch) => {
+                    const parsedPrice = parseFloat(String(batch.price || 0).replace(',', '.'));
+                    const safePriceCents =
+                        Number.isFinite(parsedPrice) && parsedPrice >= 0
+                            ? Math.round(parsedPrice * 100) // Int em centavos
+                            : 0;
+
                     const ticketData = {
-                        name: type.name,
+                        name: type.name.trim(),
                         category: type.category || 'Inteira',
                         isHalfPrice: Boolean(type.isHalfPrice),
-                        maxPerUser: parseInt(type.maxPerUser) || 4,
+                        maxPerUser: parseInt(type.maxPerUser, 10) || 4,
                         hasSchedule: Boolean(type.hasSchedule),
                         batch: batch.name || 'Lote',
-                        price: parseFloat((batch.price || 0).toString().replace(',', '.')),
-                        quantity: parseInt(batch.quantity) || 0
+                        price: safePriceCents,
+                        quantity: parseInt(batch.quantity, 10) || 0
                     };
-                    if (batch.id) { ticketData.id = batch.id; ticketData._id = batch.id; }
+                    if (batch.id) {
+                        ticketData.id = batch.id;
+                        ticketData._id = batch.id;
+                    }
                     if (type.hasSchedule) {
                         if (type.activityDate) ticketData.activityDate = type.activityDate;
                         if (type.startTime) ticketData.startTime = type.startTime;
@@ -414,17 +488,16 @@ const EditarEvento = () => {
                 });
             });
         }
-        
+
         const ticketsJson = JSON.stringify(flatTickets);
         formData.append('tickets', ticketsJson);
-        formData.append('ticketTypes', ticketsJson); // Manter retrocompatibilidade
+        formData.append('ticketTypes', ticketsJson);
 
-        formData.append('organizerInfo', JSON.stringify({ name: organizerName, instagram: organizerInstagram }));
-        
-        let finalSchema = [];
-        if (requireCustomForm) {
-            finalSchema = formFields.filter(f => f.label.trim() !== '');
-        }
+        formData.append('organizerInfo', JSON.stringify([{ name: organizerName.trim(), instagram: organizerInstagram.trim() }]));
+
+        const finalSchema = requireCustomForm
+            ? formFields.filter((f) => f.label.trim() !== '')
+            : [];
         formData.append('formSchema', JSON.stringify(finalSchema));
 
         if (highlightTier) {
@@ -438,21 +511,24 @@ const EditarEvento = () => {
         try {
             const res = await fetch(`${API_BASE_URL}/events/${eventId}`, {
                 method: 'PUT',
-                credentials: 'include', // <-- Salva a Edição usando Cookie
+                credentials: 'include',
                 body: formData
             });
 
-            if (res.status === 401) return router.push('/login');
-
-            if (res.ok) {
-                toast.success("Evento atualizado com sucesso!");
-                setTimeout(() => router.push('/dashboard'), 2000);
-            } else {
-                const err = await res.json();
-                toast.error(err.message || "Erro ao salvar alterações.");
+            if (res.status === 401) {
+                router.push('/login');
+                return;
             }
-        } catch (error) {
-            toast.error("Erro de conexão com o servidor.");
+
+            const data = await safeParseJson(res);
+            if (res.ok) {
+                toast.success('Evento atualizado com sucesso!');
+                setTimeout(() => router.push('/dashboard'), 1500);
+            } else {
+                toast.error(data?.message || data?.msg || 'Erro ao salvar alterações.');
+            }
+        } catch {
+            toast.error('Erro de conexão com o servidor.');
         } finally {
             setSaving(false);
         }
@@ -476,16 +552,16 @@ const EditarEvento = () => {
 
                 {/* --- BARRA DE PROGRESSO DO WIZARD --- */}
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '30px', position: 'relative' }}>
-                    <div style={{ position: 'absolute', top: '15px', left: '0', right: '0', height: '2px', background: '#e2e8f0', zIndex: 0 }}></div>
-                    <div style={{ position: 'absolute', top: '15px', left: '0', width: `${((currentStep - 1) / 3) * 100}%`, height: '2px', background: '#4c01b5', transition: '0.3s ease', zIndex: 0 }}></div>
-                    
+                    <div style={{ position: 'absolute', top: '15px', left: '0', right: '0', height: '2px', background: '#e2e8f0', zIndex: 0 }} />
+                    <div style={{ position: 'absolute', top: '15px', left: '0', width: `${((currentStep - 1) / 3) * 100}%`, height: '2px', background: '#4c01b5', transition: '0.3s ease', zIndex: 0 }} />
+
                     {['Informações', 'Agenda e Local', 'Ingressos', 'Publicação'].map((stepName, index) => {
                         const stepNumber = index + 1;
                         const isActive = currentStep === stepNumber;
                         const isCompleted = currentStep > stepNumber;
                         return (
                             <div key={index} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', zIndex: 1 }}>
-                                <div style={{ 
+                                <div style={{
                                     width: '32px', height: '32px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
                                     background: isActive || isCompleted ? '#4c01b5' : '#f8fafc', color: isActive || isCompleted ? '#fff' : '#94a3b8',
                                     border: `2px solid ${isActive || isCompleted ? '#4c01b5' : '#e2e8f0'}`, fontWeight: 'bold', fontSize: '0.9rem', transition: '0.3s ease'
@@ -499,7 +575,6 @@ const EditarEvento = () => {
                 </div>
 
                 <div className={styles.formContainer}>
-                    
                     {/* ================= PASSO 1 ================= */}
                     {currentStep === 1 && (
                         <div className="wizard-step animate-fade-in">
@@ -512,21 +587,20 @@ const EditarEvento = () => {
                                     <input type="file" id="editImage" hidden onChange={handleImageUpload} accept="image/*" />
                                 </div>
                                 <div className={styles.gridTwo}>
-                                    <div className={styles.inputGroupFull} style={{gridColumn: 'span 2'}}>
+                                    <div className={styles.inputGroupFull} style={{ gridColumn: 'span 2' }}>
                                         <label className={styles.label}>Título do Evento ou Nome do Bar</label>
                                         <div className={styles.inputWrapper}>
                                             <FaAlignLeft className={styles.inputIcon} />
-                                            <input className={styles.input} value={title} onChange={e => setTitle(e.target.value)} required />
+                                            <input className={styles.input} value={title} onChange={(e) => setTitle(e.target.value)} required />
                                         </div>
                                     </div>
-                                    <div className={styles.inputGroupFull} style={{gridColumn: 'span 2'}}>
+                                    <div className={styles.inputGroupFull} style={{ gridColumn: 'span 2' }}>
                                         <label className={styles.label}>Descrição do Evento</label>
-                                        <textarea className={styles.textarea} value={description} onChange={e => setDescription(e.target.value)} required />
+                                        <textarea className={styles.textarea} value={description} onChange={(e) => setDescription(e.target.value)} required />
                                     </div>
                                     <div className={styles.inputGroup}>
                                         <label className={styles.label}>Categoria</label>
-                                        {/* ATUALIZADO: Dropdown com as novas categorias separadas */}
-                                        <select className={styles.select} value={category} onChange={e => setCategory(e.target.value)} required>
+                                        <select className={styles.select} value={category} onChange={(e) => setCategory(e.target.value)} required>
                                             <option value="" disabled>Selecione...</option>
                                             <option>Festas e Shows</option>
                                             <option>Acadêmico</option>
@@ -541,7 +615,7 @@ const EditarEvento = () => {
                                     </div>
                                     <div className={styles.inputGroup}>
                                         <label className={styles.label}>Classificação Etária</label>
-                                        <select className={styles.select} value={ageRating} onChange={e => setAgeRating(e.target.value)}>
+                                        <select className={styles.select} value={ageRating} onChange={(e) => setAgeRating(e.target.value)}>
                                             <option>Livre</option><option>10+</option><option>12+</option><option>14+</option><option>16+</option><option>18+</option>
                                         </select>
                                     </div>
@@ -550,8 +624,8 @@ const EditarEvento = () => {
                             <section className={styles.card}>
                                 <div className={styles.cardHeader}><div className={styles.iconWrapper}><FaInstagram /></div><h3>Organizador</h3></div>
                                 <div className={styles.gridTwo}>
-                                    <div className={styles.inputGroup}><label className={styles.label}>Nome</label><input className={styles.input} placeholder="Nome do Organizador" value={organizerName} onChange={e => setOrganizerName(e.target.value)} required /></div>
-                                    <div className={styles.inputGroup}><label className={styles.label}>Instagram (Opcional)</label><div className={styles.inputWrapper}><FaInstagram className={styles.inputIcon}/><input className={styles.input} placeholder="@instagram" value={organizerInstagram} onChange={e => setOrganizerInstagram(e.target.value)} /></div></div>
+                                    <div className={styles.inputGroup}><label className={styles.label}>Nome</label><input className={styles.input} placeholder="Nome do Organizador" value={organizerName} onChange={(e) => setOrganizerName(e.target.value)} required /></div>
+                                    <div className={styles.inputGroup}><label className={styles.label}>Instagram (Opcional)</label><div className={styles.inputWrapper}><FaInstagram className={styles.inputIcon} /><input className={styles.input} placeholder="@instagram" value={organizerInstagram} onChange={(e) => setOrganizerInstagram(e.target.value)} /></div></div>
                                 </div>
                             </section>
                         </div>
@@ -565,48 +639,48 @@ const EditarEvento = () => {
                                 {sessions.map((s, i) => (
                                     <div key={i} className={styles.sessionCard}>
                                         <div className={styles.sessionHeader}>
-                                            <h4>Sessão #{i+1}</h4>
+                                            <h4>Sessão #{i + 1}</h4>
                                             {sessions.length > 1 && <button type="button" onClick={() => handleRemoveSession(i)} className={styles.trashBtn}><FaTrashAlt /></button>}
                                         </div>
                                         <div className={styles.gridTwo}>
                                             <div className={styles.inputGroup}>
                                                 <label className={styles.label}>Início</label>
                                                 <div className={styles.gridDateTime}>
-                                                    <input className={styles.input} type="date" value={s.date} onChange={e => handleChangeSession(i, 'date', e.target.value)} required />
-                                                    <input className={styles.input} type="time" value={s.time} onChange={e => handleChangeSession(i, 'time', e.target.value)} required />
+                                                    <input className={styles.input} type="date" value={s.date} onChange={(e) => handleChangeSession(i, 'date', e.target.value)} required />
+                                                    <input className={styles.input} type="time" value={s.time} onChange={(e) => handleChangeSession(i, 'time', e.target.value)} required />
                                                 </div>
                                             </div>
                                             <div className={styles.inputGroup}>
                                                 <label className={styles.label}>Fim (Opcional)</label>
                                                 <div className={styles.gridDateTime}>
-                                                    <input className={styles.input} type="date" value={s.endDate || ''} onChange={e => handleChangeSession(i, 'endDate', e.target.value)} />
-                                                    <input className={styles.input} type="time" value={s.endTime || ''} onChange={e => handleChangeSession(i, 'endTime', e.target.value)} />
+                                                    <input className={styles.input} type="date" value={s.endDate || ''} onChange={(e) => handleChangeSession(i, 'endDate', e.target.value)} />
+                                                    <input className={styles.input} type="time" value={s.endTime || ''} onChange={(e) => handleChangeSession(i, 'endTime', e.target.value)} />
                                                 </div>
                                             </div>
                                         </div>
                                     </div>
                                 ))}
                                 <button type="button" onClick={handleAddSession} className={styles.addBtnSmall}><FaPlus /> Adicionar Sessão/Data</button>
-                                
-                                <div className={styles.divider}></div>
-                                
+
+                                <div className={styles.divider} />
+
                                 <div className={styles.inputGroupFull}>
                                     <label className={styles.label}>Nome do Local</label>
                                     <div className={styles.inputWrapper}>
                                         <FaMapMarkerAlt className={styles.inputIcon} />
-                                        <input className={styles.input} value={locationName} onChange={e => setLocationName(e.target.value)} required placeholder="Ex: Espaço de Eventos" />
+                                        <input className={styles.input} value={locationName} onChange={(e) => setLocationName(e.target.value)} required placeholder="Ex: Espaço de Eventos" />
                                     </div>
                                 </div>
                                 <div className={styles.gridAddressTop}>
-                                    <div className={styles.inputGroup}><label className={styles.label}>CEP</label><input className={styles.input} value={addressZipCode} onChange={e => handleZipCodeChange(e.target.value)} /></div>
-                                    <div className={styles.inputGroup}><label className={styles.label}>Cidade</label><input className={styles.input} value={addressCity} onChange={e => setAddressCity(e.target.value)} required /></div>
-                                    <div className={styles.inputGroup}><label className={styles.label}>UF</label><input className={styles.input} value={addressState} onChange={e => setAddressState(e.target.value)} maxLength={2} required /></div>
+                                    <div className={styles.inputGroup}><label className={styles.label}>CEP</label><input className={styles.input} value={addressZipCode} onChange={(e) => handleZipCodeChange(e.target.value)} /></div>
+                                    <div className={styles.inputGroup}><label className={styles.label}>Cidade</label><input className={styles.input} value={addressCity} onChange={(e) => setAddressCity(e.target.value)} required /></div>
+                                    <div className={styles.inputGroup}><label className={styles.label}>UF</label><input className={styles.input} value={addressState} onChange={(e) => setAddressState(e.target.value)} maxLength={2} required /></div>
                                 </div>
                                 <div className={styles.gridAddressStreet}>
-                                    <div className={styles.inputGroup}><label className={styles.label}>Rua</label><input className={styles.input} value={addressStreet} onChange={e => setAddressStreet(e.target.value)} /></div>
-                                    <div className={styles.inputGroup}><label className={styles.label}>Nº</label><input className={styles.input} value={addressNumber} onChange={e => setAddressNumber(e.target.value)} /></div>
+                                    <div className={styles.inputGroup}><label className={styles.label}>Rua</label><input className={styles.input} value={addressStreet} onChange={(e) => setAddressStreet(e.target.value)} /></div>
+                                    <div className={styles.inputGroup}><label className={styles.label}>Nº</label><input className={styles.input} value={addressNumber} onChange={(e) => setAddressNumber(e.target.value)} /></div>
                                 </div>
-                                <div className={styles.inputGroup}><label className={styles.label}>Bairro</label><input className={styles.input} value={addressDistrict} onChange={e => setAddressDistrict(e.target.value)} /></div>
+                                <div className={styles.inputGroup}><label className={styles.label}>Bairro</label><input className={styles.input} value={addressDistrict} onChange={(e) => setAddressDistrict(e.target.value)} /></div>
                             </section>
                         </div>
                     )}
@@ -614,38 +688,36 @@ const EditarEvento = () => {
                     {/* ================= PASSO 3 ================= */}
                     {currentStep === 3 && (
                         <div className="wizard-step animate-fade-in">
-                            
-                            {/* --- LINE-UP EXCLUSIVO PARA BARES --- */}
                             {category === 'Bares e Entretenimento' && (
                                 <section className={styles.card} style={{ marginBottom: '30px', border: '2px solid #4c01b5' }}>
                                     <div className={styles.cardHeader}>
                                         <div className={styles.iconWrapper} style={{ background: '#4c01b5', color: '#fff' }}><FaMusic /></div>
                                         <h3 style={{ color: '#4c01b5' }}>Programação de Atrações (Line-up)</h3>
                                     </div>
-                                    <p style={{fontSize: '0.9rem', color: '#64748b', marginBottom: '20px'}}>
+                                    <p style={{ fontSize: '0.9rem', color: '#64748b', marginBottom: '20px' }}>
                                         Defina quem vai tocar em cada data que você criou no passo anterior.
                                     </p>
-                                    
+
                                     {sessions.map((session, sIndex) => (
                                         <div key={sIndex} style={{ marginBottom: '20px', background: '#f8fafc', padding: '15px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
                                             <h4 style={{ margin: '0 0 15px 0', color: '#0f172a', fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                                <FaCalendarAlt color="#4c01b5"/> {session.date ? new Date(`${session.date}T12:00:00`).toLocaleDateString('pt-BR') : `Data ${sIndex + 1}`}
+                                                <FaCalendarAlt color="#4c01b5" /> {session.date ? new Date(`${session.date}T12:00:00`).toLocaleDateString('pt-BR') : `Data ${sIndex + 1}`}
                                             </h4>
-                                            
+
                                             {(session.lineup || []).map((artist, aIndex) => (
                                                 <div key={aIndex} style={{ display: 'flex', gap: '10px', marginBottom: '10px', alignItems: 'center' }}>
-                                                    <input 
-                                                        className={styles.input} 
-                                                        placeholder="Nome da Atração" 
-                                                        value={artist.name} 
-                                                        onChange={(e) => handleLineupChange(sIndex, aIndex, 'name', e.target.value)} 
+                                                    <input
+                                                        className={styles.input}
+                                                        placeholder="Nome da Atração"
+                                                        value={artist.name}
+                                                        onChange={(e) => handleLineupChange(sIndex, aIndex, 'name', e.target.value)}
                                                         style={{ flex: 1 }}
                                                     />
-                                                    <input 
-                                                        type="time" 
-                                                        className={styles.input} 
-                                                        value={artist.time} 
-                                                        onChange={(e) => handleLineupChange(sIndex, aIndex, 'time', e.target.value)} 
+                                                    <input
+                                                        type="time"
+                                                        className={styles.input}
+                                                        value={artist.time}
+                                                        onChange={(e) => handleLineupChange(sIndex, aIndex, 'time', e.target.value)}
                                                         style={{ width: '130px' }}
                                                     />
                                                     <button type="button" onClick={() => handleRemoveLineup(sIndex, aIndex)} className={styles.trashBtn}>
@@ -653,7 +725,7 @@ const EditarEvento = () => {
                                                     </button>
                                                 </div>
                                             ))}
-                                            
+
                                             <button type="button" onClick={() => handleAddLineup(sIndex)} style={{ background: 'none', border: '1px dashed #4c01b5', color: '#4c01b5', padding: '8px 12px', borderRadius: '8px', cursor: 'pointer', fontSize: '0.85rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '6px', marginTop: '10px' }}>
                                                 <FaPlus /> Adicionar Atração neste dia
                                             </button>
@@ -664,71 +736,71 @@ const EditarEvento = () => {
 
                             <section className={styles.card}>
                                 <div className={styles.cardHeader}><div className={styles.iconWrapper}><FaTicketAlt /></div><h3>Vendas e Ingressos</h3></div>
-                                
+
                                 <div className={styles.infoSwitchContainer}>
                                     <label className={styles.switch}>
-                                        <input className={styles.hiddenCheckbox} type="checkbox" checked={sellOnPlatform} onChange={e => setSellOnPlatform(e.target.checked)} />
-                                        <span className={styles.slider}></span>
+                                        <input className={styles.hiddenCheckbox} type="checkbox" checked={sellOnPlatform} onChange={(e) => setSellOnPlatform(e.target.checked)} />
+                                        <span className={styles.slider} />
                                     </label>
                                     <div>
-                                        <strong style={{display: 'block', color: '#1e293b'}}>Vender ingressos pela Vibz</strong>
-                                        <span style={{fontSize: '0.85rem', color: '#64748b'}}>Desmarque se a venda for realizada em outro site ou for apenas Vitrine.</span>
+                                        <strong style={{ display: 'block', color: '#1e293b' }}>Vender ingressos pela Vibz</strong>
+                                        <span style={{ fontSize: '0.85rem', color: '#64748b' }}>Desmarque se a venda for realizada em outro site ou for apenas Vitrine.</span>
                                     </div>
                                 </div>
 
                                 {!sellOnPlatform && (
-                                    <div className={styles.inputGroupFull} style={{marginTop: '20px', backgroundColor: '#f8fafc', padding: '20px', borderRadius: '12px', border: '1px solid #e2e8f0'}}>
+                                    <div className={styles.inputGroupFull} style={{ marginTop: '20px', backgroundColor: '#f8fafc', padding: '20px', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
                                         <label className={styles.label}>Link Oficial de Vendas Externo ou Reserva</label>
                                         <div className={styles.inputWrapper}>
-                                            <FaLink className={styles.inputIcon}/>
-                                            <input className={styles.input} type="url" value={externalUrl} onChange={e=>setExternalUrl(e.target.value)} placeholder="https://..." />
+                                            <FaLink className={styles.inputIcon} />
+                                            <input className={styles.input} type="url" value={externalUrl} onChange={(e) => setExternalUrl(e.target.value)} placeholder="https://..." />
                                         </div>
                                     </div>
                                 )}
 
                                 {sellOnPlatform && (
-                                    <div className={styles.ticketsContainer} style={{marginTop: '20px'}}>
+                                    <div className={styles.ticketsContainer} style={{ marginTop: '20px' }}>
                                         {ticketTypes.map((type, typeIdx) => (
                                             <div key={type.uniqueGroupId || typeIdx} className={styles.ticketTypeCard}>
                                                 <div className={styles.ticketTypeHeader}>
-                                                    <div className={styles.inputGroup} style={{flex: 2}}>
+                                                    <div className={styles.inputGroup} style={{ flex: 2 }}>
                                                         <label className={styles.label}>Nome do Ingresso</label>
-                                                        <input className={styles.input} type="text" value={type.name || ''} onChange={e => handleChangeTicketType(typeIdx, 'name', e.target.value)} placeholder="Ex: Dia 1 - 19h00" required />
+                                                        <input className={styles.input} type="text" value={type.name || ''} onChange={(e) => handleChangeTicketType(typeIdx, 'name', e.target.value)} placeholder="Ex: Dia 1 - 19h00" required />
                                                     </div>
-                                                    <div className={styles.inputGroup} style={{flex: 1}}>
+                                                    <div className={styles.inputGroup} style={{ flex: 1 }}>
                                                         <label className={styles.label}>Categoria</label>
-                                                        <select className={styles.select} value={type.category || 'Inteira'} onChange={e => handleChangeTicketType(typeIdx, 'category', e.target.value)}>
+                                                        <select className={styles.select} value={type.category || 'Inteira'} onChange={(e) => handleChangeTicketType(typeIdx, 'category', e.target.value)}>
                                                             <option>Inteira</option><option>Meia / Estudante</option><option>VIP</option><option>Cortesia</option>
                                                         </select>
                                                     </div>
                                                     {ticketTypes.length > 1 && <button type="button" onClick={() => handleRemoveTicketType(typeIdx)} className={styles.trashBtn}><FaTrashAlt /></button>}
                                                 </div>
-                                                
-                                                <div style={{display:'flex', gap:'20px', marginBottom: '15px', flexWrap:'wrap'}}>
-                                                    <div className={styles.inputGroup} style={{flex: '0 0 180px'}}>
-                                                        <label className={styles.label}><FaUserLock/> Máx. por pessoa</label>
-                                                        <input className={styles.input} type="number" min="1" value={type.maxPerUser} onChange={e => handleChangeTicketType(typeIdx, 'maxPerUser', e.target.value)} required />
+
+                                                <div style={{ display: 'flex', gap: '20px', marginBottom: '15px', flexWrap: 'wrap' }}>
+                                                    <div className={styles.inputGroup} style={{ flex: '0 0 180px' }}>
+                                                        <label className={styles.label}><FaUserLock /> Máx. por pessoa</label>
+                                                        <input className={styles.input} type="number" min="1" value={type.maxPerUser} onChange={(e) => handleChangeTicketType(typeIdx, 'maxPerUser', e.target.value)} required />
                                                     </div>
-                                                    <div style={{display:'flex', alignItems:'center', paddingTop:'20px'}}>
+                                                    <div style={{ display: 'flex', alignItems: 'center', paddingTop: '20px' }}>
                                                         <label className={styles.checkboxLabel}>
-                                                            <input className={styles.checkbox} type="checkbox" checked={type.hasSchedule} onChange={e => handleChangeTicketType(typeIdx, 'hasSchedule', e.target.checked)} /> 
+                                                            <input className={styles.checkbox} type="checkbox" checked={type.hasSchedule} onChange={(e) => handleChangeTicketType(typeIdx, 'hasSchedule', e.target.checked)} />
                                                             Data/horário específico
                                                         </label>
                                                     </div>
                                                 </div>
 
                                                 {type.hasSchedule && (
-                                                    <div style={{backgroundColor: '#f1f5f9', padding: '15px', borderRadius: '8px', marginBottom: '20px', border: '1px solid #e2e8f0'}}>
+                                                    <div style={{ backgroundColor: '#f1f5f9', padding: '15px', borderRadius: '8px', marginBottom: '20px', border: '1px solid #e2e8f0' }}>
                                                         <div className={styles.gridTwo}>
                                                             <div className={styles.inputGroup}>
                                                                 <label className={styles.label}>Data</label>
-                                                                <input type="date" className={styles.inputSmall} value={type.activityDate || ''} onChange={e => handleChangeTicketType(typeIdx, 'activityDate', e.target.value)} />
+                                                                <input type="date" className={styles.inputSmall} value={type.activityDate || ''} onChange={(e) => handleChangeTicketType(typeIdx, 'activityDate', e.target.value)} />
                                                             </div>
                                                             <div className={styles.inputGroup}>
                                                                 <label className={styles.label}>Horário</label>
-                                                                <div style={{display:'flex', gap:'5px'}}>
-                                                                    <input type="time" className={styles.inputSmall} value={type.startTime || ''} onChange={e => handleChangeTicketType(typeIdx, 'startTime', e.target.value)} />
-                                                                    <input type="time" className={styles.inputSmall} value={type.endTime || ''} onChange={e => handleChangeTicketType(typeIdx, 'endTime', e.target.value)} />
+                                                                <div style={{ display: 'flex', gap: '5px' }}>
+                                                                    <input type="time" className={styles.inputSmall} value={type.startTime || ''} onChange={(e) => handleChangeTicketType(typeIdx, 'startTime', e.target.value)} />
+                                                                    <input type="time" className={styles.inputSmall} value={type.endTime || ''} onChange={(e) => handleChangeTicketType(typeIdx, 'endTime', e.target.value)} />
                                                                 </div>
                                                             </div>
                                                         </div>
@@ -740,16 +812,16 @@ const EditarEvento = () => {
                                                     {type.batches.map((batch, batchIdx) => (
                                                         <div key={batch.id || batchIdx} className={styles.batchRow}>
                                                             <div className={styles.inputGroup}>
-                                                                <input className={styles.inputSmall} type="text" value={batch.name || ''} onChange={e => handleChangeBatch(typeIdx, batchIdx, 'name', e.target.value)} placeholder="Lote" />
+                                                                <input className={styles.inputSmall} type="text" value={batch.name || ''} onChange={(e) => handleChangeBatch(typeIdx, batchIdx, 'name', e.target.value)} placeholder="Lote" />
                                                             </div>
                                                             <div className={styles.inputGroup}>
                                                                 <div className={styles.inputWrapper}>
                                                                     <span className={styles.currencyPrefix}>R$</span>
-                                                                    <input className={styles.inputSmall} type="number" value={batch.price} onChange={e => handleChangeBatch(typeIdx, batchIdx, 'price', e.target.value)} min="0" step="0.01" required />
+                                                                    <input className={styles.inputSmall} type="number" value={batch.price} onChange={(e) => handleChangeBatch(typeIdx, batchIdx, 'price', e.target.value)} min="0" step="0.01" required />
                                                                 </div>
                                                             </div>
                                                             <div className={styles.inputGroup}>
-                                                                <input className={styles.inputSmall} type="number" value={batch.quantity} onChange={e => handleChangeBatch(typeIdx, batchIdx, 'quantity', e.target.value)} placeholder="Vagas" min="1" required />
+                                                                <input className={styles.inputSmall} type="number" value={batch.quantity} onChange={(e) => handleChangeBatch(typeIdx, batchIdx, 'quantity', e.target.value)} placeholder="Vagas" min="1" required />
                                                             </div>
                                                             {type.batches.length > 1 && <button type="button" onClick={() => handleRemoveBatch(typeIdx, batchIdx)} className={styles.removeBatchBtn}><FaTrashAlt size={14} /></button>}
                                                         </div>
@@ -762,16 +834,14 @@ const EditarEvento = () => {
                                     </div>
                                 )}
                             </section>
-                            
-                            {/* --- FORMULÁRIO PERSONALIZADO --- */}
+
                             {sellOnPlatform && (
                                 <section className={styles.card}>
                                     <div className={styles.cardHeader}><div className={styles.iconWrapper}><FaClipboardCheck /></div><h3>Formulário Personalizado</h3></div>
                                     <p style={{ fontSize: '0.9rem', color: '#64748b', marginBottom: '10px' }}>
                                         Exija informações adicionais na inscrição (Ex: WhatsApp, Igreja, Mesa Desejada).
                                     </p>
-                                    
-                                    {/* ALERTA DE UX SOBRE A LGPD */}
+
                                     <div style={{ background: '#FEF2F2', border: '1px solid #FCA5A5', padding: '10px', borderRadius: '8px', marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '8px' }}>
                                         <span style={{ fontSize: '1.2rem' }}>⚠️</span>
                                         <span style={{ fontSize: '0.85rem', color: '#991B1B' }}>
@@ -780,7 +850,7 @@ const EditarEvento = () => {
                                     </div>
 
                                     <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', marginBottom: '25px', padding: '15px', border: '1px solid #e2e8f0', borderRadius: '10px', background: requireCustomForm ? '#f8fafc' : '#fff' }}>
-                                        <input type="checkbox" checked={requireCustomForm} onChange={e => setRequireCustomForm(e.target.checked)} style={{ accentColor: '#4c01b5', transform: 'scale(1.2)' }} />
+                                        <input type="checkbox" checked={requireCustomForm} onChange={(e) => setRequireCustomForm(e.target.checked)} style={{ accentColor: '#4c01b5', transform: 'scale(1.2)' }} />
                                         <strong style={{ color: requireCustomForm ? '#4c01b5' : '#475569' }}>Quero exigir informações extras na compra</strong>
                                     </label>
 
@@ -790,21 +860,21 @@ const EditarEvento = () => {
                                                 <div key={field.id} style={{ display: 'flex', gap: '15px', alignItems: 'flex-end', background: '#fff', padding: '15px', borderRadius: '8px', border: '1px solid #cbd5e1', flexWrap: 'wrap' }}>
                                                     <div className={styles.inputGroup} style={{ flex: '2 1 250px' }}>
                                                         <label className={styles.label}>Pergunta / Campo</label>
-                                                        <input className={styles.input} value={field.label} onChange={e => handleChangeFormField(field.id, 'label', e.target.value)} placeholder="Ex: Qual seu WhatsApp?" required />
+                                                        <input className={styles.input} value={field.label} onChange={(e) => handleChangeFormField(field.id, 'label', e.target.value)} placeholder="Ex: Qual seu WhatsApp?" required />
                                                     </div>
                                                     <div className={styles.inputGroup} style={{ flex: '1 1 150px' }}>
                                                         <label className={styles.label}>Tipo de Resposta</label>
-                                                        <select className={styles.select} value={field.type} onChange={e => handleChangeFormField(field.id, 'type', e.target.value)}>
+                                                        <select className={styles.select} value={field.type} onChange={(e) => handleChangeFormField(field.id, 'type', e.target.value)}>
                                                             <option value="text">Texto Curto</option><option value="tel">Telefone / WhatsApp</option><option value="email">E-mail</option>
                                                         </select>
                                                     </div>
                                                     <div style={{ flex: '1 1 auto', display: 'flex', justifyContent: 'flex-start', paddingBottom: '12px' }}>
                                                         <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.95rem', color: '#334155', fontWeight: 'bold' }}>
-                                                            <input 
-                                                                type="checkbox" 
-                                                                checked={field.required} 
-                                                                onChange={e => handleChangeFormField(field.id, 'required', e.target.checked)} 
-                                                                style={{ accentColor: '#4c01b5', width: '18px', height: '18px', margin: 0, cursor: 'pointer' }} 
+                                                            <input
+                                                                type="checkbox"
+                                                                checked={field.required}
+                                                                onChange={(e) => handleChangeFormField(field.id, 'required', e.target.checked)}
+                                                                style={{ accentColor: '#4c01b5', width: '18px', height: '18px', margin: 0, cursor: 'pointer' }}
                                                             />
                                                             Obrigatório
                                                         </label>
@@ -829,31 +899,31 @@ const EditarEvento = () => {
                         <div className="wizard-step animate-fade-in">
                             <section className={styles.card}>
                                 <div className={styles.cardHeader}><div className={styles.iconWrapper}><FaStar /></div><h3>Destaque e Revisão</h3></div>
-                                
-                                <div style={{padding: '0 0 20px 0'}}>
-                                    <p style={{marginBottom: '20px', color: '#64748b'}}>Escolha como você quer destacar seu evento na plataforma.</p>
-                                    <div style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '20px'}}>
-                                        <div onClick={() => setHighlightTier(null)} style={{border: highlightTier === null ? '2px solid #64748b' : '1px solid #e2e8f0', borderRadius: '12px', padding: '20px', cursor: 'pointer', background: highlightTier === null ? '#f8fafc' : '#fff', transition: '0.2s'}}>
-                                            <div style={{display:'flex', justifyContent:'space-between', alignItems:'center'}}><strong>Básico</strong>{highlightTier === null ? <FaCheckCircle color="#64748b"/> : <FaRegCircle color="#cbd5e1"/>}</div>
-                                            <p style={{fontSize:'0.85rem', color:'#64748b', marginTop:'10px'}}>Publicação padrão na lista. Sem custo.</p>
+
+                                <div style={{ padding: '0 0 20px 0' }}>
+                                    <p style={{ marginBottom: '20px', color: '#64748b' }}>Escolha como você quer destacar seu evento na plataforma.</p>
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '20px' }}>
+                                        <div onClick={() => setHighlightTier(null)} style={{ border: highlightTier === null ? '2px solid #64748b' : '1px solid #e2e8f0', borderRadius: '12px', padding: '20px', cursor: 'pointer', background: highlightTier === null ? '#f8fafc' : '#fff', transition: '0.2s' }}>
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><strong>Básico</strong>{highlightTier === null ? <FaCheckCircle color="#64748b" /> : <FaRegCircle color="#cbd5e1" />}</div>
+                                            <p style={{ fontSize: '0.85rem', color: '#64748b', marginTop: '10px' }}>Publicação padrão na lista. Sem custo.</p>
                                         </div>
 
-                                        <div onClick={() => setHighlightTier('STANDARD')} style={{border: highlightTier === 'STANDARD' ? '2px solid #4C01B5' : '1px solid #e2e8f0', borderRadius: '12px', padding: '20px', cursor: 'pointer', background: highlightTier === 'STANDARD' ? '#F3E8FF' : '#fff', transition: '0.2s'}}>
-                                            <div style={{display:'flex', justifyContent:'space-between', alignItems:'center'}}><strong style={{color: '#4C01B5'}}>Destaque Standard</strong>{highlightTier === 'STANDARD' ? <FaCheckCircle color="#4C01B5"/> : <FaRegCircle color="#cbd5e1"/>}</div>
-                                            <div style={{marginTop: '15px'}}>
-                                                <label style={{fontSize: '0.8rem', fontWeight: '600', color: '#4C01B5'}}>Quantos dias?</label>
-                                                <input type="range" min="1" max="45" value={highlightDays} onChange={(e) => setHighlightDays(parseInt(e.target.value))} onClick={(e) => e.stopPropagation()} style={{width: '100%', accentColor: '#4C01B5', cursor: 'pointer'}} />
-                                                <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '5px'}}>
-                                                    <span style={{fontWeight: 'bold', color: '#4C01B5'}}>{highlightDays} dias</span>
-                                                    <span style={{fontSize: '1.2rem', fontWeight: '800', color: '#1e293b'}}>R$ {(highlightDays * prices.standardPrice).toFixed(2)}</span>
+                                        <div onClick={() => setHighlightTier('STANDARD')} style={{ border: highlightTier === 'STANDARD' ? '2px solid #4C01B5' : '1px solid #e2e8f0', borderRadius: '12px', padding: '20px', cursor: 'pointer', background: highlightTier === 'STANDARD' ? '#F3E8FF' : '#fff', transition: '0.2s' }}>
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><strong style={{ color: '#4C01B5' }}>Destaque Standard</strong>{highlightTier === 'STANDARD' ? <FaCheckCircle color="#4C01B5" /> : <FaRegCircle color="#cbd5e1" />}</div>
+                                            <div style={{ marginTop: '15px' }}>
+                                                <label style={{ fontSize: '0.8rem', fontWeight: '600', color: '#4C01B5' }}>Quantos dias?</label>
+                                                <input type="range" min="1" max="45" value={highlightDays} onChange={(e) => setHighlightDays(parseInt(e.target.value, 10))} onClick={(e) => e.stopPropagation()} style={{ width: '100%', accentColor: '#4C01B5', cursor: 'pointer' }} />
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '5px' }}>
+                                                    <span style={{ fontWeight: 'bold', color: '#4C01B5' }}>{highlightDays} dias</span>
+                                                    <span style={{ fontSize: '1.2rem', fontWeight: '800', color: '#1e293b' }}>R$ {(highlightDays * prices.standardPrice).toFixed(2)}</span>
                                                 </div>
                                             </div>
                                         </div>
 
-                                        <div onClick={() => setHighlightTier('PREMIUM')} style={{border: highlightTier === 'PREMIUM' ? '2px solid #F59E0B' : '1px solid #e2e8f0', borderRadius: '12px', padding: '20px', cursor: 'pointer', background: highlightTier === 'PREMIUM' ? '#FFFBEB' : '#fff', transition: '0.2s'}}>
-                                            <div style={{display:'flex', justifyContent:'space-between', alignItems:'center'}}><strong style={{color: '#B45309'}}>Destaque Premium</strong>{highlightTier === 'PREMIUM' ? <FaCheckCircle color="#B45309"/> : <FaRegCircle color="#cbd5e1"/>}</div>
-                                            <h4 style={{fontSize:'1.4rem', margin:'15px 0', color: '#B45309'}}>R$ {prices.premiumPrice.toFixed(2)}</h4>
-                                            <p style={{fontSize:'0.75rem', color:'#64748b', marginTop:'5px'}}>Exposição máxima no Banner Principal e Topo da Home.</p>
+                                        <div onClick={() => setHighlightTier('PREMIUM')} style={{ border: highlightTier === 'PREMIUM' ? '2px solid #F59E0B' : '1px solid #e2e8f0', borderRadius: '12px', padding: '20px', cursor: 'pointer', background: highlightTier === 'PREMIUM' ? '#FFFBEB' : '#fff', transition: '0.2s' }}>
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><strong style={{ color: '#B45309' }}>Destaque Premium</strong>{highlightTier === 'PREMIUM' ? <FaCheckCircle color="#B45309" /> : <FaRegCircle color="#cbd5e1" />}</div>
+                                            <h4 style={{ fontSize: '1.4rem', margin: '15px 0', color: '#B45309' }}>R$ {prices.premiumPrice.toFixed(2)}</h4>
+                                            <p style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '5px' }}>Exposição máxima no Banner Principal e Topo da Home.</p>
                                         </div>
                                     </div>
                                 </div>
@@ -871,8 +941,8 @@ const EditarEvento = () => {
 
                             <div className={styles.footer} style={{ marginTop: '30px' }}>
                                 <div className={styles.termsBox} style={{ background: '#fff', padding: '15px', borderRadius: '12px', border: '1px solid #e2e8f0', marginBottom: '20px' }}>
-                                    <label style={{display: 'flex', alignItems: 'flex-start', gap: '12px', cursor: 'pointer', margin: 0}}>
-                                        <input className={styles.checkbox} type="checkbox" checked={termsAccepted} onChange={e => setTermsAccepted(e.target.checked)} style={{ marginTop: '4px' }} />
+                                    <label style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', cursor: 'pointer', margin: 0 }}>
+                                        <input className={styles.checkbox} type="checkbox" checked={termsAccepted} onChange={(e) => setTermsAccepted(e.target.checked)} style={{ marginTop: '4px' }} />
                                         <span style={{ fontSize: '0.9rem', color: '#475569', lineHeight: 1.5 }}>
                                             Confirmo que as alterações estão corretas e desejo atualizar o evento na plataforma.
                                         </span>
@@ -891,7 +961,7 @@ const EditarEvento = () => {
                             <button type="button" onClick={handlePrevStep} style={{ background: '#f8fafc', color: '#475569', border: '1px solid #cbd5e1', padding: '12px 24px', borderRadius: '10px', fontWeight: 'bold', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', transition: '0.2s' }}>
                                 <FaArrowLeft /> Passo Anterior
                             </button>
-                        ) : <div></div>}
+                        ) : <div />}
 
                         {currentStep < 4 && (
                             <button type="button" onClick={handleNextStep} style={{ background: '#4c01b5', color: '#fff', border: 'none', padding: '12px 30px', borderRadius: '10px', fontWeight: 'bold', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', transition: '0.2s', boxShadow: '0 4px 6px rgba(76,1,181,0.2)' }}>

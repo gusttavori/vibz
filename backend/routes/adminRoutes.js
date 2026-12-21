@@ -1,5 +1,8 @@
 const express = require('express');
 const router = express.Router();
+const rateLimit = require('express-rate-limit');
+const authMiddleware = require('../middleware/authMiddleware');
+const adminMiddleware = require('../middleware/adminMiddleware');
 const {
     loginAdmin,
     getAdminStats,
@@ -15,7 +18,18 @@ const {
     deleteCoupon
 } = require('../controllers/adminController');
 
-router.post('/login', loginAdmin);
+const adminLoginLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    message: { message: 'Muitas tentativas de login admin. Aguarde 15 minutos.' },
+    standardHeaders: true,
+    legacyHeaders: false
+});
+
+router.post('/login', adminLoginLimiter, loginAdmin);
+
+// Todas as rotas abaixo exigem sessão válida + isAdmin = true
+router.use(authMiddleware, adminMiddleware);
 
 router.get('/stats', getAdminStats);
 router.get('/events', getEventsList);
@@ -24,7 +38,6 @@ router.put('/highlights/:id', updateHighlightStatus);
 router.get('/settings', getSystemSettings);
 router.put('/settings', updateSystemSettings);
 
-// --- NOVAS ROTAS DE GERENCIAMENTO DE EVENTOS ---
 router.get('/all-events', getAllEventsAdmin);
 router.delete('/events/:id', deleteEventAdmin);
 

@@ -1,10 +1,15 @@
 const express = require('express');
 const router = express.Router();
 const scheduleController = require('../controllers/scheduleController');
+const authMiddleware = require('../middleware/authMiddleware');
+const adminMiddleware = require('../middleware/adminMiddleware');
 
-router.post('/', scheduleController.createSchedule); 
+// Leitura pública
 router.get('/', scheduleController.getAllSchedules);
-router.put('/:id', scheduleController.updateSchedule);
-router.delete('/:id', scheduleController.deleteSchedule);
+
+// Escrita protegida (somente admin)
+router.post('/', authMiddleware, adminMiddleware, scheduleController.createSchedule);
+router.put('/:id', authMiddleware, adminMiddleware, scheduleController.updateSchedule);
+router.delete('/:id', authMiddleware, adminMiddleware, scheduleController.deleteSchedule);
 
 module.exports = router;

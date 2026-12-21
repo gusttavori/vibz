@@ -8,30 +8,38 @@ const axios = require('axios');
 const { Resend } = require('resend');
 const nodemailer = require('nodemailer');
 
-const resend = new Resend(process.env.RESEND_API_KEY);
+const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
 
 const transporter = nodemailer.createTransport({
     host: 'smtp-relay.brevo.com',
-    port: 587, 
+    port: 587,
     secure: false,
     auth: {
         user: process.env.EMAIL_USER,
         pass: process.env.EMAIL_PASS
     },
-    tls: {
-        rejectUnauthorized: false
-    },
-    connectionTimeout: 10000, 
+    connectionTimeout: 10000,
     greetingTimeout: 10000,
     socketTimeout: 10000
 });
+
+const sanitizeFilename = (name) =>
+    String(name || 'evento')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-zA-Z0-9_-]/g, '_');
+
+const sanitizeCsvCell = (value) => {
+    const str = String(value ?? '');
+    return /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+};
 
 async function fetchImage(src) {
     if (!src) return null;
     try {
         const response = await axios.get(src, { responseType: 'arraybuffer', timeout: 5000 });
         return response.data;
-    } catch (error) {
+    } catch {
         return null;
     }
 }
@@ -41,33 +49,33 @@ function drawField(doc, label, value, x, y, width, colorLabel, colorValue, isBol
 
     doc.font('Helvetica').fontSize(9).fillColor(colorLabel).text((label || '').toUpperCase(), x, y);
     const labelHeight = doc.heightOfString((label || '').toUpperCase(), { width }) + 4;
-    
+
     doc.font(isBoldValue ? 'Helvetica-Bold' : 'Helvetica').fontSize(11).fillColor(colorValue);
-    
+
     const safeValue = value || '-';
     const valueHeight = doc.heightOfString(safeValue, { width });
     doc.text(safeValue, x, y + labelHeight, { width });
-    
+
     return labelHeight + valueHeight;
 }
 
 async function drawTicketPDF(doc, ticket, event, user, ticketType, customName = null) {
-    const C = { 
-        BG: '#F4F4F4', 
-        CARD: '#FFFFFF', 
-        TEXT_DARK: '#222222', 
-        TEXT_LIGHT: '#666666', 
-        PRIMARY: '#4C01B5', 
-        DIVIDER: '#EEEEEE' 
+    const C = {
+        BG: '#F4F4F4',
+        CARD: '#FFFFFF',
+        TEXT_DARK: '#222222',
+        TEXT_LIGHT: '#666666',
+        PRIMARY: '#4C01B5',
+        DIVIDER: '#EEEEEE'
     };
 
     const pageW = doc.page ? doc.page.width : 595.28;
     const pageH = doc.page ? doc.page.height : 841.89;
-    
+
     const cardW = 380;
     const cardX = (pageW - cardW) / 2;
-    const cardY = 40; 
-    const cardH = 700; 
+    const cardY = 40;
+    const cardH = 700;
 
     doc.rect(0, 0, pageW, pageH).fill(C.BG);
 
@@ -78,18 +86,19 @@ async function drawTicketPDF(doc, ticket, event, user, ticketType, customName = 
     const eventImageBuffer = await fetchImage(event.imageUrl);
 
     doc.save();
-    
-    doc.path('M ' + cardX + ' ' + (cardY + 12) + 
-             ' Q ' + cardX + ' ' + cardY + ' ' + (cardX + 12) + ' ' + cardY + 
-             ' L ' + (cardX + cardW - 12) + ' ' + cardY + 
-             ' Q ' + (cardX + cardW) + ' ' + cardY + ' ' + (cardX + cardW) + ' ' + (cardY + 12) + 
-             ' L ' + (cardX + cardW) + ' ' + (cardY + imgH) + 
-             ' L ' + cardX + ' ' + (cardY + imgH) + ' Z').clip();
+    doc.path('M ' + cardX + ' ' + (cardY + 12) +
+        ' Q ' + cardX + ' ' + cardY + ' ' + (cardX + 12) + ' ' + cardY +
+        ' L ' + (cardX + cardW - 12) + ' ' + cardY +
+        ' Q ' + (cardX + cardW) + ' ' + cardY + ' ' + (cardX + cardW) + ' ' + (cardY + 12) +
+        ' L ' + (cardX + cardW) + ' ' + (cardY + imgH) +
+        ' L ' + cardX + ' ' + (cardY + imgH) + ' Z').clip();
 
     if (eventImageBuffer) {
         try {
             doc.image(eventImageBuffer, cardX, cardY, { width: cardW, height: imgH, fit: [cardW, imgH], align: 'center', valign: 'center' });
-        } catch (e) { doc.rect(cardX, cardY, cardW, imgH).fill(C.PRIMARY); }
+        } catch {
+            doc.rect(cardX, cardY, cardW, imgH).fill(C.PRIMARY);
+        }
     } else {
         doc.rect(cardX, cardY, cardW, imgH).fill(C.PRIMARY);
     }
@@ -101,7 +110,7 @@ async function drawTicketPDF(doc, ticket, event, user, ticketType, customName = 
 
     doc.font('Helvetica-Bold').fontSize(18).fillColor(C.TEXT_DARK)
         .text((event.title || 'Evento').toUpperCase(), cardX + pad, y, { width: contentW, align: 'left' });
-    
+
     y += doc.heightOfString((event.title || 'Evento').toUpperCase(), { width: contentW }) + 20;
 
     doc.moveTo(cardX + pad, y).lineTo(cardX + cardW - pad, y).lineWidth(1).strokeColor(C.DIVIDER).stroke();
@@ -113,22 +122,22 @@ async function drawTicketPDF(doc, ticket, event, user, ticketType, customName = 
     const col2X = cardX + pad + colW + colGap;
     const rowGap = 20;
 
-    let dateStr = "";
+    let dateStr = '';
     if (ticketType && ticketType.activityDate) {
         try {
             dateStr = new Date(ticketType.activityDate).toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
             if (ticketType.startTime) dateStr += `\n${ticketType.startTime}`;
-        } catch (e) { dateStr = "Data a confirmar"; }
+        } catch { dateStr = 'Data a confirmar'; }
     } else {
         try {
             const d = new Date(event.eventDate || event.createdAt);
             dateStr = d.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
             dateStr += `\n${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
-        } catch (e) { dateStr = "Data a confirmar"; }
+        } catch { dateStr = 'Data a confirmar'; }
     }
 
     const h1 = drawField(doc, 'DATA E HORÁRIO', dateStr, col1X, y, colW, C.PRIMARY, C.TEXT_DARK);
-    const h2 = drawField(doc, 'PARTICIPANTE', customName || user.name || 'Convidado', col2X, y, colW, C.PRIMARY, C.TEXT_DARK);
+    const h2 = drawField(doc, 'PARTICIPANTE', customName || user?.name || 'Convidado', col2X, y, colW, C.PRIMARY, C.TEXT_DARK);
     y += Math.max(h1, h2) + rowGap;
 
     const locationFull = `${event.location || 'Local a definir'}\n${event.city || ''}`;
@@ -138,7 +147,9 @@ async function drawTicketPDF(doc, ticket, event, user, ticketType, customName = 
     const h4 = drawField(doc, 'TIPO DE INGRESSO', ticketInfo, col2X, y, colW, C.PRIMARY, C.TEXT_DARK);
     y += Math.max(h3, h4) + rowGap;
 
-    const priceVal = (!ticket.price || Number(ticket.price) === 0) ? 'GRÁTIS' : `R$ ${Number(ticket.price).toFixed(2).replace('.', ',')}`;
+    // Preço armazenado em centavos no schema
+    const priceCents = Number(ticket.price || 0);
+    const priceVal = priceCents === 0 ? 'GRÁTIS' : `R$ ${(priceCents / 100).toFixed(2).replace('.', ',')}`;
     const h5 = drawField(doc, 'VALOR PAGO', priceVal, col1X, y, colW, C.PRIMARY, C.TEXT_DARK);
     y += h5 + 25;
 
@@ -160,18 +171,21 @@ async function drawTicketPDF(doc, ticket, event, user, ticketType, customName = 
     y += qrSize + 10;
 
     doc.font('Courier').fontSize(10).fillColor(C.TEXT_LIGHT)
-       .text(uniqueCode, cardX, y, { width: cardW, align: 'center' });
+        .text(uniqueCode, cardX, y, { width: cardW, align: 'center' });
     y += 20;
 
     doc.font('Helvetica-Bold').fontSize(14).fillColor(C.PRIMARY)
-       .text('Vibz', cardX, y, { width: cardW, align: 'center' });
+        .text('Vibz', cardX, y, { width: cardW, align: 'center' });
 }
 
 const generateAndSendTickets = async (order, stripeEmail = null, stripeName = null) => {
     try {
-        const user = await prisma.user.findUnique({ where: { id: order.userId } });
+        const user = await prisma.user.findUnique({
+            where: { id: order.userId },
+            select: { id: true, name: true, email: true }
+        });
         const event = await prisma.event.findUnique({ where: { id: order.eventId } });
-        
+
         const recipientEmail = stripeEmail || user.email;
         const recipientName = stripeName || user.name;
 
@@ -183,43 +197,41 @@ const generateAndSendTickets = async (order, stripeEmail = null, stripeName = nu
         const stream = fs.createWriteStream(pdfPath);
         doc.pipe(stream);
 
-        const ticketsRaw = await prisma.ticket.findMany({
-            where: { orderId: order.id }
-        });
+        const ticketsRaw = await prisma.ticket.findMany({ where: { orderId: order.id } });
 
         if (ticketsRaw.length === 0) {
-            console.error("Nenhum ticket encontrado para gerar PDF no pedido", order.id);
+            console.error('Nenhum ticket encontrado para gerar PDF no pedido', order.id);
             doc.addPage();
-            doc.text("Erro ao gerar ingressos. Contate o suporte.");
+            doc.text('Erro ao gerar ingressos. Contate o suporte.');
         } else {
             for (const ticket of ticketsRaw) {
-                let tType = null;
-                if (ticket.ticketTypeId) {
-                    tType = await prisma.ticketType.findUnique({ where: { id: ticket.ticketTypeId } });
-                }
-                
+                const tType = ticket.ticketTypeId
+                    ? await prisma.ticketType.findUnique({ where: { id: ticket.ticketTypeId } })
+                    : null;
+
                 doc.addPage();
                 await drawTicketPDF(doc, ticket, event, user, tType, recipientName);
             }
         }
-        
+
         doc.end();
 
         stream.on('finish', async () => {
             try {
                 const pdfBuffer = fs.readFileSync(pdfPath);
+                const safeTitle = sanitizeFilename(event.title);
 
-                if (process.env.RESEND_API_KEY && process.env.EMAIL_DOMAIN_VERIFIED === 'true') {
+                if (resend && process.env.EMAIL_DOMAIN_VERIFIED === 'true') {
                     await resend.emails.send({
                         from: 'Vibz <ingressos@vibz.com.br>',
                         to: recipientEmail,
                         subject: `Seus ingressos para ${event.title}`,
                         html: `<p>Olá ${recipientName}, seus ingressos estão em anexo.</p>`,
-                        attachments: [{ filename: `Ingressos.pdf`, content: pdfBuffer }]
+                        attachments: [{ filename: `Ingresso_${safeTitle}.pdf`, content: pdfBuffer }]
                     });
                 } else {
-                    const mailOptions = {
-                        from: `"Vibz Ingressos" <vibzeventos@gmail.com>`, 
+                    await transporter.sendMail({
+                        from: '"Vibz Ingressos" <vibzeventos@gmail.com>',
                         to: recipientEmail,
                         subject: `Seus ingressos para ${event.title}`,
                         html: `
@@ -231,28 +243,26 @@ const generateAndSendTickets = async (order, stripeEmail = null, stripeName = nu
                                 <p>Nos vemos lá!<br/>Equipe Vibz</p>
                             </div>
                         `,
-                        attachments: [{ filename: `Ingresso_${event.title.replace(/\s+/g, '_')}.pdf`, content: pdfBuffer }]
-                    };
-                    
-                    await transporter.sendMail(mailOptions);
+                        attachments: [{ filename: `Ingresso_${safeTitle}.pdf`, content: pdfBuffer }]
+                    });
                 }
             } catch (err) {
                 console.error('❌ Erro no envio de email:', err);
             } finally {
-                try { fs.unlinkSync(pdfPath); } catch(e) {}
+                try { fs.unlinkSync(pdfPath); } catch {}
             }
         });
 
         return { success: true };
     } catch (error) {
-        console.error("❌ Erro ao gerar ingressos:", error);
+        console.error('❌ Erro ao gerar ingressos:', error);
         return { success: false, error };
     }
 };
 
 const validateTicket = async (req, res) => {
     const { qrCodeData, ticketId, qrCode } = req.body;
-    
+
     if (!req.user || !req.user.id) {
         return res.status(401).json({ message: 'Não autorizado. Faça login.' });
     }
@@ -260,158 +270,204 @@ const validateTicket = async (req, res) => {
     const searchKey = qrCodeData || qrCode;
 
     if (!searchKey && !ticketId) {
-        return res.status(400).json({ success: false, message: "Dados de validação não fornecidos (Falta QR Code ou ID)." });
+        return res.status(400).json({ success: false, message: 'Dados de validação não fornecidos (Falta QR Code ou ID).' });
     }
 
     try {
-        let ticket = await prisma.ticket.findFirst({
-            where: {
-                OR: [
-                    { qrCodeData: searchKey ? searchKey : undefined },
-                    { id: ticketId ? ticketId : undefined }
-                ]
-            }
-        });
+        const orConditions = [];
+        if (searchKey) orConditions.push({ qrCodeData: String(searchKey).trim() });
+        if (ticketId) orConditions.push({ id: String(ticketId).trim() });
+
+        let ticket = await prisma.ticket.findFirst({ where: { OR: orConditions } });
 
         if (!ticket && searchKey) {
-            try {
-                ticket = await prisma.ticket.findUnique({ where: { id: searchKey } });
-            } catch (e) {}
+            ticket = await prisma.ticket.findUnique({ where: { id: String(searchKey).trim() } });
         }
 
-        if (!ticket) return res.status(404).json({ valid: false, message: 'Ingresso não encontrado.' });
+        if (!ticket) {
+            return res.status(404).json({ valid: false, message: 'Ingresso não encontrado.' });
+        }
 
-        ticket.event = await prisma.event.findUnique({ where: { id: ticket.eventId } });
-        ticket.user = await prisma.user.findUnique({ where: { id: ticket.userId } });
-        ticket.ticketType = ticket.ticketTypeId ? await prisma.ticketType.findUnique({ where: { id: ticket.ticketTypeId } }) : null;
+        const [event, user, ticketType] = await Promise.all([
+            prisma.event.findUnique({ where: { id: ticket.eventId } }),
+            prisma.user.findUnique({ where: { id: ticket.userId }, select: { name: true } }),
+            ticket.ticketTypeId ? prisma.ticketType.findUnique({ where: { id: ticket.ticketTypeId } }) : null
+        ]);
 
-        if (!ticket.event) return res.status(404).json({ valid: false, message: 'Evento referente ao ingresso não encontrado.' });
+        if (!event) {
+            return res.status(404).json({ valid: false, message: 'Evento referente ao ingresso não encontrado.' });
+        }
 
-        if (ticket.event.organizerId !== req.user.id && !req.user.isAdmin) {
+        if (event.organizerId !== req.user.id && !req.user.isAdmin) {
             return res.status(403).json({ valid: false, message: 'Permissão negada. Você não é o organizador deste evento.' });
         }
-        
-        if (ticket.status !== 'valid') {
-            return res.status(400).json({ 
-                valid: false, 
-                message: `Ingresso já utilizado.`,
-                details: { 
-                    user: ticket.user?.name, 
-                    type: ticket.ticketType?.name,
-                    event: ticket.event?.title
-                },
-                usedAt: ticket.usedAt 
+
+        const details = {
+            user: user?.name,
+            event: event.title,
+            type: ticketType?.name,
+            batch: ticketType?.batchName
+        };
+
+        // Enum do schema.prisma é MAIÚSCULO: VALID, USED, CANCELLED, REFUNDED
+        if (ticket.status !== 'VALID') {
+            const statusMessageMap = {
+                USED: 'Ingresso já utilizado.',
+                CANCELLED: 'Ingresso cancelado.',
+                REFUNDED: 'Ingresso reembolsado.'
+            };
+            return res.status(400).json({
+                valid: false,
+                message: statusMessageMap[ticket.status] || `Ingresso indisponível (${ticket.status}).`,
+                details,
+                usedAt: ticket.usedAt
             });
         }
 
-        const updatedTicket = await prisma.ticket.update({ 
-            where: { id: ticket.id }, 
-            data: { status: 'used', usedAt: new Date() } 
+        const usedAt = new Date();
+        // Atualização atômica: impede dupla leitura simultânea do mesmo QR Code
+        const updateResult = await prisma.ticket.updateMany({
+            where: { id: ticket.id, status: 'VALID' },
+            data: { status: 'USED', usedAt }
         });
-        
-        res.json({ 
-            valid: true, 
-            message: 'Acesso Liberado! ✅', 
-            details: { 
-                user: ticket.user?.name, 
-                event: ticket.event?.title, 
-                type: ticket.ticketType?.name, 
-                batch: ticket.ticketType?.batchName
-            },
-            ticket: updatedTicket
+
+        if (updateResult.count === 0) {
+            return res.status(409).json({
+                valid: false,
+                message: 'Ingresso já utilizado.',
+                details
+            });
+        }
+
+        return res.json({
+            valid: true,
+            message: 'Acesso Liberado! ✅',
+            details,
+            ticket: {
+                id: ticket.id,
+                status: 'USED',
+                usedAt
+            }
         });
-    } catch (e) { 
-        console.error("Erro validação:", e);
-        res.status(500).json({ message: 'Erro interno ao validar.' }); 
+    } catch (e) {
+        console.error('Erro validação:', e);
+        return res.status(500).json({ message: 'Erro interno ao validar.' });
     }
 };
 
 const getMyTickets = async (req, res) => {
     try {
         const userId = req.user.id;
-        
-        const tickets = await prisma.ticket.findMany({
-            where: { userId: userId },
-            orderBy: { createdAt: "desc" }
-        });
+
+        const [tickets, user] = await Promise.all([
+            prisma.ticket.findMany({
+                where: { userId },
+                orderBy: { createdAt: 'desc' }
+            }),
+            prisma.user.findUnique({
+                where: { id: userId },
+                select: { id: true, name: true }
+            })
+        ]);
 
         const formattedTickets = await Promise.all(tickets.map(async (t) => {
-            const event = await prisma.event.findUnique({ where: { id: t.eventId } });
-            const ticketType = t.ticketTypeId ? await prisma.ticketType.findUnique({ where: { id: t.ticketTypeId } }) : null;
-            
-            return {
-                ...t,
-                event: event,
-                ticketType: ticketType
-            };
+            const [event, ticketType, qrCodeImage] = await Promise.all([
+                prisma.event.findUnique({ where: { id: t.eventId } }),
+                t.ticketTypeId ? prisma.ticketType.findUnique({ where: { id: t.ticketTypeId } }) : null,
+                t.qrCodeImage
+                    ? Promise.resolve(t.qrCodeImage)
+                    : t.qrCodeData
+                        ? QRCode.toDataURL(t.qrCodeData, { width: 320, margin: 1 })
+                        : Promise.resolve(null)
+            ]);
+
+            return { ...t, qrCodeImage, user, event, ticketType };
         }));
 
-        res.json(formattedTickets);
+        return res.json(formattedTickets);
     } catch (error) {
-        console.error("Erro ao buscar meus ingressos:", error);
-        res.status(500).json({ message: "Erro interno do servidor ao carregar ingressos." });
+        console.error('Erro ao buscar meus ingressos:', error);
+        return res.status(500).json({ message: 'Erro interno do servidor ao carregar ingressos.' });
     }
 };
 
 const downloadTicketPDF = async (req, res) => {
     try {
+        if (!req.user?.id) {
+            return res.status(401).send('Não autorizado.');
+        }
+
         const { ticketId } = req.params;
         const ticket = await prisma.ticket.findUnique({ where: { id: ticketId } });
-        
+
         if (!ticket) return res.status(404).send('Ingresso não encontrado');
 
-        ticket.event = await prisma.event.findUnique({ where: { id: ticket.eventId } });
-        ticket.user = await prisma.user.findUnique({ where: { id: ticket.userId } });
-        ticket.ticketType = ticket.ticketTypeId ? await prisma.ticketType.findUnique({ where: { id: ticket.ticketTypeId } }) : null;
+        const [event, user, ticketType] = await Promise.all([
+            prisma.event.findUnique({ where: { id: ticket.eventId } }),
+            prisma.user.findUnique({ where: { id: ticket.userId }, select: { name: true } }),
+            ticket.ticketTypeId ? prisma.ticketType.findUnique({ where: { id: ticket.ticketTypeId } }) : null
+        ]);
 
-        if (!ticket.event) return res.status(404).send('Evento não encontrado');
+        if (!event) return res.status(404).send('Evento não encontrado');
 
+        // 🛡️ Só dono do ingresso, organizador do evento ou admin pode baixar o PDF
+        if (ticket.userId !== req.user.id && event.organizerId !== req.user.id && !req.user.isAdmin) {
+            return res.status(403).send('Acesso negado.');
+        }
+
+        const safeTitle = sanitizeFilename(event.title);
         res.setHeader('Content-Type', 'application/pdf');
-        res.setHeader('Content-Disposition', `attachment; filename=Ingresso_${ticket.event.title.replace(/\s+/g, '_')}.pdf`);
-        
+        res.setHeader('Content-Disposition', `attachment; filename=Ingresso_${safeTitle}.pdf`);
+
         const doc = new PDFDocument({ size: 'A4', margin: 0 });
         doc.pipe(res);
-        await drawTicketPDF(doc, ticket, ticket.event, ticket.user, ticket.ticketType, null);
+        await drawTicketPDF(doc, ticket, event, user, ticketType, null);
         doc.end();
     } catch (error) {
         console.error('Erro download PDF:', error);
-        res.status(500).send('Erro ao gerar PDF');
+        return res.status(500).send('Erro ao gerar PDF');
     }
 };
 
 const listLastTickets = async (req, res) => {
     try {
+        // 🛡️ Apenas administrador pode listar ingressos globais
+        if (!req.user?.isAdmin) {
+            return res.status(403).json({ message: 'Acesso negado.' });
+        }
+
         const tickets = await prisma.ticket.findMany({
             take: 5,
             orderBy: { createdAt: 'desc' }
         });
-        
+
         const formatted = await Promise.all(tickets.map(async (t) => {
-            const user = await prisma.user.findUnique({ where: { id: t.userId }, select: { name: true } });
-            const event = await prisma.event.findUnique({ where: { id: t.eventId }, select: { title: true } });
-            
+            const [user, event] = await Promise.all([
+                prisma.user.findUnique({ where: { id: t.userId }, select: { name: true } }),
+                prisma.event.findUnique({ where: { id: t.eventId }, select: { title: true } })
+            ]);
+
             return {
                 id: t.id,
-                qrCodeData: t.qrCodeData,
+                qrCodePreview: t.qrCodeData ? `${t.qrCodeData.slice(0, 6)}***` : null,
                 status: t.status,
-                user: user,
-                event: event
+                user,
+                event
             };
         }));
-        
-        res.json(formatted);
-    } catch (e) { 
-        res.status(500).json({ error: e.message }); 
+
+        return res.json(formatted);
+    } catch (e) {
+        console.error('Erro listLastTickets:', e);
+        return res.status(500).json({ message: 'Erro ao listar ingressos.' });
     }
 };
 
-// --- FUNÇÃO ATUALIZADA: Exportar relatório de inscrições (CSV/Excel) ---
 const exportEventTicketsExcel = async (req, res) => {
     try {
         const { eventId } = req.params;
         const userId = req.user.id;
 
-        // Verifica se o evento pertence ao organizador (ou se é admin)
         const event = await prisma.event.findUnique({ where: { id: eventId } });
         if (!event) return res.status(404).json({ message: 'Evento não encontrado.' });
 
@@ -419,9 +475,13 @@ const exportEventTicketsExcel = async (req, res) => {
             return res.status(403).json({ message: 'Acesso negado.' });
         }
 
-        // Busca todos os ingressos emitidos para este evento
+        const filter = String(req.query.filter || 'all').toLowerCase();
+        const where = { eventId };
+        if (filter === 'used') where.status = 'USED';
+        if (filter === 'valid') where.status = 'VALID';
+
         const tickets = await prisma.ticket.findMany({
-            where: { eventId: eventId },
+            where,
             orderBy: { createdAt: 'desc' }
         });
 
@@ -430,81 +490,116 @@ const exportEventTicketsExcel = async (req, res) => {
             try {
                 const schema = typeof event.formSchema === 'string' ? JSON.parse(event.formSchema) : event.formSchema;
                 if (Array.isArray(schema)) {
-                    allCustomKeys = schema.map(q => q.label);
+                    allCustomKeys = schema.map((q) => q.label);
                 }
-            } catch(e) { console.error("Erro ao ler formSchema no export", e); }
+            } catch (e) {
+                console.error('Erro ao ler formSchema no export', e);
+            }
         }
 
+        const statusLabelMap = {
+            VALID: 'Pronto para Uso',
+            USED: 'Já Utilizado',
+            CANCELLED: 'Cancelado',
+            REFUNDED: 'Reembolsado'
+        };
+
         const dataForExcel = await Promise.all(tickets.map(async (t) => {
-            const user = await prisma.user.findUnique({ where: { id: t.userId }, select: { name: true, email: true } });
-            const tType = t.ticketTypeId ? await prisma.ticketType.findUnique({ where: { id: t.ticketTypeId } }) : null;
+            const [user, tType] = await Promise.all([
+                prisma.user.findUnique({ where: { id: t.userId }, select: { name: true, email: true } }),
+                t.ticketTypeId ? prisma.ticketType.findUnique({ where: { id: t.ticketTypeId } }) : null
+            ]);
 
             let customData = {};
             if (t.participantData) {
                 try {
-                    customData = typeof t.participantData === 'string' 
-                        ? JSON.parse(t.participantData) 
+                    customData = typeof t.participantData === 'string'
+                        ? JSON.parse(t.participantData)
                         : t.participantData;
-                } catch(e) {}
+                } catch {}
             }
 
             const normalizedCustomData = {};
-            allCustomKeys.forEach(key => {
-                normalizedCustomData[key] = customData[key] || "Não respondeu";
+            allCustomKeys.forEach((key) => {
+                normalizedCustomData[key] = sanitizeCsvCell(customData[key] || 'Não respondeu');
             });
 
             return {
-                "ID do Ingresso": t.id,
-                "Status": t.status === 'valid' ? 'Pronto para Uso' : t.status === 'used' ? 'Já Utilizado' : t.status === 'cancelled' ? 'Cancelado' : t.status,
-                "Participante": user?.name || "Desconhecido",
-                "E-mail": user?.email || "Não informado",
+                'ID do Ingresso': t.id,
+                'Status': statusLabelMap[t.status] || t.status,
+                'Participante': sanitizeCsvCell(user?.name || 'Desconhecido'),
+                'E-mail': sanitizeCsvCell(user?.email || 'Não informado'),
                 ...normalizedCustomData,
-                "Atividade / Palestra": tType?.name || "Geral",
-                "Lote": tType?.batchName || "Lote Único",
-                "Valor (R$)": Number(t.price || 0).toFixed(2),
-                "Data de Utilização": t.usedAt ? new Date(t.usedAt).toLocaleString('pt-BR') : 'Não utilizado',
-                "Data da Inscrição": new Date(t.createdAt).toLocaleString('pt-BR'),
-                "Código QR": t.qrCodeData
+                'Atividade / Palestra': sanitizeCsvCell(tType?.name || 'Geral'),
+                'Lote': sanitizeCsvCell(tType?.batchName || 'Lote Único'),
+                'Valor (R$)': (Number(t.price || 0) / 100).toFixed(2),
+                'Data de Utilização': t.usedAt ? new Date(t.usedAt).toLocaleString('pt-BR') : 'Não utilizado',
+                'Data da Inscrição': new Date(t.createdAt).toLocaleString('pt-BR'),
+                'Código QR': t.qrCodeData
             };
         }));
 
-        res.json({
+        return res.json({
             eventTitle: event.title,
             tickets: dataForExcel
         });
-
     } catch (error) {
-        console.error("Erro ao exportar relatório:", error);
-        res.status(500).json({ message: "Erro interno ao gerar relatório." });
+        console.error('Erro ao exportar relatório:', error);
+        return res.status(500).json({ message: 'Erro interno ao gerar relatório.' });
     }
 };
 
 const cancelTicket = async (req, res) => {
     try {
         const { ticketId } = req.params;
-
-        const userId = req.user.id; 
+        const userId = req.user.id;
 
         const result = await prisma.$transaction(async (tx) => {
-            const ticket = await tx.ticket.findUnique({
-                where: { id: ticketId }
-            });
+            const ticket = await tx.ticket.findUnique({ where: { id: ticketId } });
 
             if (!ticket) {
-                throw new Error('Ingresso não encontrado.');
+                throw Object.assign(new Error('Ingresso não encontrado.'), { statusCode: 404 });
             }
 
-            if (ticket.status === 'cancelled') {
-                throw new Error('Este ingresso já está cancelado.');
-            }
-
-            const canceledTicket = await tx.ticket.update({
-                where: { id: ticketId },
-                data: { status: 'cancelled' }
+            const event = await tx.event.findUnique({
+                where: { id: ticket.eventId },
+                select: { organizerId: true }
             });
 
+            const isOwner = ticket.userId === userId;
+            const isManager = event?.organizerId === userId || req.user.isAdmin;
+
+            // 🛡️ Só dono do ingresso, organizador do evento ou admin pode cancelar
+            if (!isOwner && !isManager) {
+                throw Object.assign(new Error('Acesso negado.'), { statusCode: 403 });
+            }
+
+            // 🛡️ Ingressos pagos só podem ser cancelados pelo organizador ou admin
+            if (Number(ticket.price || 0) > 0 && !isManager) {
+                throw Object.assign(
+                    new Error('Ingressos pagos só podem ser cancelados pelo organizador ou suporte.'),
+                    { statusCode: 403 }
+                );
+            }
+
+            if (ticket.status !== 'VALID') {
+                throw Object.assign(
+                    new Error(`Não é possível cancelar um ingresso com status ${ticket.status}.`),
+                    { statusCode: 400 }
+                );
+            }
+
+            const updated = await tx.ticket.updateMany({
+                where: { id: ticketId, status: 'VALID' },
+                data: { status: 'CANCELLED' }
+            });
+
+            if (updated.count === 0) {
+                throw Object.assign(new Error('Este ingresso não está mais disponível para cancelamento.'), { statusCode: 409 });
+            }
+
             if (ticket.ticketTypeId) {
-                const tType = await tx.ticketType.findUnique({ where: { id: ticket.ticketTypeId }});
+                const tType = await tx.ticketType.findUnique({ where: { id: ticket.ticketTypeId } });
                 if (tType && tType.sold > 0) {
                     await tx.ticketType.update({
                         where: { id: ticket.ticketTypeId },
@@ -513,24 +608,25 @@ const cancelTicket = async (req, res) => {
                 }
             }
 
-            return canceledTicket;
+            return tx.ticket.findUnique({ where: { id: ticketId } });
         });
 
-        res.status(200).json({ 
-            message: "Inscrição cancelada com sucesso! A vaga foi devolvida ao sistema.", 
-            ticket: result 
+        return res.status(200).json({
+            message: 'Inscrição cancelada com sucesso! A vaga foi devolvida ao sistema.',
+            ticket: result
         });
-
     } catch (error) {
-        console.error("Erro ao cancelar ingresso:", error);
-        res.status(400).json({ message: error.message || "Erro interno ao cancelar inscrição." });
+        console.error('Erro ao cancelar ingresso:', error);
+        return res.status(error.statusCode || 400).json({
+            message: error.message || 'Erro interno ao cancelar inscrição.'
+        });
     }
 };
 
-module.exports = { 
-    generateAndSendTickets, 
-    validateTicket, 
-    getMyTickets, 
+module.exports = {
+    generateAndSendTickets,
+    validateTicket,
+    getMyTickets,
     downloadTicketPDF,
     listLastTickets,
     exportEventTicketsExcel,

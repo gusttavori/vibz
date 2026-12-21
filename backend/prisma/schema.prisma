@@ -58,31 +58,37 @@ enum LedgerTransactionType {
 // --- MODELOS PRINCIPAIS (AGENDA CULTURAL) ---
 
 model SystemConfig {
-  id             String   @id @default(uuid())
-  platformFee    Int      @default(1000) // 1000 = 10.00%
-  minFee         Int      @default(200) // 200 = R$ 2,00
-  premiumPrice   Int      @default(10000) // 10000 = R$ 100,00
-  standardPrice  Int      @default(200) // 200 = R$ 2,00
-  updatedAt      DateTime @updatedAt
+  id            String   @id @default(uuid())
+  platformFee   Int      @default(1000) // 1000 = 10.00%
+  minFee        Int      @default(200) // 200 = R$ 2,00
+  premiumPrice  Int      @default(10000) // 10000 = R$ 100,00
+  standardPrice Int      @default(200) // 200 = R$ 2,00
+  updatedAt     DateTime @updatedAt
 
   @@map("system_config")
 }
 
 model User {
-  id                       String    @id @default(uuid())
-  name                     String
-  email                    String    @unique
-  password                 String?
-  isAdmin                  Boolean   @default(false)
-  stripeAccountId          String? // Mantido temporariamente por segurança
-  stripeOnboardingComplete Boolean   @default(false)
-  profilePicture           String?
-  coverPicture             String?
-  bio                      String?
-  resetPasswordToken       String?
-  resetPasswordExpires     DateTime?
-  createdAt                DateTime  @default(now())
-  updatedAt                DateTime  @updatedAt
+  id                        String    @id @default(uuid())
+  name                      String
+  email                     String    @unique
+  password                  String?
+  isAdmin                   Boolean   @default(false)
+  emailVerified             Boolean   @default(false)
+  emailVerificationHash     String?
+  emailVerificationExpires  DateTime?
+  emailVerificationAttempts Int       @default(0)
+  emailVerificationSentAt   DateTime?
+  stripeAccountId           String? // Mantido temporariamente por segurança
+  stripeOnboardingComplete  Boolean   @default(false)
+  profilePicture            String?
+  coverPicture              String?
+  bio                       String?
+  resetPasswordToken        String?
+  resetPasswordExpires      DateTime?
+  resetPasswordAttempts     Int       @default(0)
+  createdAt                 DateTime  @default(now())
+  updatedAt                 DateTime  @updatedAt
 
   // Relações essenciais mantidas
   eventsOrganized Event[]        @relation("EventOrganizer")
@@ -133,6 +139,10 @@ model Event {
   organizer   User   @relation("EventOrganizer", fields: [organizerId], references: [id])
   favoritedBy User[] @relation("UserFavorites")
 
+  @@index([status, eventDate])
+  @@index([isFeatured, status])
+  @@index([city, status])
+  @@index([organizerId])
   @@map("events")
 }
 
@@ -185,6 +195,7 @@ model TicketType {
   minPerUser   Int          @default(1)
   status       TicketStatus @default(active)
 
+  @@index([eventId])
   @@map("ticket_types")
 }
 
@@ -230,6 +241,8 @@ model Order {
 
   items OrderItem[]
 
+  @@index([userId])
+  @@index([eventId])
   @@map("orders")
 }
 
@@ -241,6 +254,7 @@ model OrderItem {
   quantity     Int
   unitPrice    Int // Alterado para Int (Centavos)
 
+  @@index([orderId])
   @@map("order_items")
 }
 
@@ -257,6 +271,8 @@ model Ticket {
   usedAt          DateTime?
   createdAt       DateTime           @default(now())
 
+  @@index([eventId, createdAt])
+  @@index([userId])
   @@map("tickets")
 }
 
@@ -273,6 +289,8 @@ model TicketReservation {
   expiresAt    DateTime
   createdAt    DateTime @default(now())
 
+  @@index([eventId, ticketTypeId])
+  @@index([expiresAt])
   @@map("ticket_reservations")
 }
 
@@ -299,6 +317,8 @@ model FinancialLedger {
   description String?
   createdAt   DateTime              @default(now())
 
+  @@index([organizerId, createdAt])
+  @@index([eventId])
   @@map("financial_ledger")
 }
 
@@ -356,15 +376,16 @@ model Schedule {
 // =====================================================================
 
 model VenueFeed {
-  id          String   @id @default(uuid())
-  venueName   String   // Nome do Bar/Local (Ex: "Boteco Central")
-  city        String   // Cidade (Ex: "Vitória da Conquista")
-  imageUrl    String   // URL da imagem do flyer extraída do Instagram
-  caption     String?  // Legenda ou descrição da programação
-  postUrl     String   // Link direto para a postagem original do Instagram
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id        String   @id @default(uuid())
+  venueName String // Nome do Bar/Local (Ex: "Boteco Central")
+  city      String // Cidade (Ex: "Vitória da Conquista")
+  imageUrl  String // URL da imagem do flyer extraída do Instagram
+  caption   String? // Legenda ou descrição da programação
+  postUrl   String // Link direto para a postagem original do Instagram
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
+  @@index([isActive, city])
   @@map("venue_feeds")
 }
